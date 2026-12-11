@@ -11,7 +11,7 @@
   --I: #e0b33f;
   --radius: 12px;
   --shadow: 0 6px 24px rgba(30, 50, 80, 0.18);
-  font-family: 'Nunito', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif;
   color: var(--ink);
 }
 

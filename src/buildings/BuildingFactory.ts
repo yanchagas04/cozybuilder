@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rng } from '../math/bezier';
+import { Rng } from '../math/random';
 import { GeoBuilder } from '../render/GeoBuilder';
 import { MAT, PALETTE } from '../render/materials';
 import type { ServiceKey, ZoneKind } from './BuildingDefs';
@@ -10,7 +10,17 @@ const pick = <T>(R: () => number, arr: T[]): T => arr[Math.floor(R() * arr.lengt
 const cache = new Map<string, THREE.BufferGeometry>();
 
 /** Faixas de janelas ao redor de uma caixa (uma por andar). */
-function windowBands(gb: GeoBuilder, x: number, z: number, sx: number, sz: number, y0: number, floors: number, fh: number, color: number): void {
+function windowBands(
+  gb: GeoBuilder,
+  x: number,
+  z: number,
+  sx: number,
+  sz: number,
+  y0: number,
+  floors: number,
+  fh: number,
+  color: number,
+): void {
   for (let f = 0; f < floors; f++) {
     gb.box(x, y0 + f * fh + fh * 0.35, z, sx + 0.12, fh * 0.38, sz + 0.12, color);
   }
@@ -131,7 +141,7 @@ export function zoneGeometry(zone: ZoneKind, level: number, variant: number): TH
   let g = cache.get(key);
   if (g) return g;
   const gb = new GeoBuilder();
-  const R = rng(level * 1000 + variant * 31 + zone.charCodeAt(0));
+  const R = new Rng(level * 1000 + variant * 31 + zone.charCodeAt(0)).next;
   if (zone === 'R') residential(gb, level, R);
   else if (zone === 'C') commercial(gb, level, R);
   else industrial(gb, level, R);
@@ -181,7 +191,8 @@ export function serviceObject(key: ServiceKey): THREE.Group {
       [1.8, -1.8],
       [1.8, 1.8],
       [-1.8, 1.8],
-    ]) gb.box(x, 0, z, 0.4, 9, 0.4, 0x8a8f96);
+    ])
+      gb.box(x, 0, z, 0.4, 9, 0.4, 0x8a8f96);
     gb.cylinder(0, 9, 0, 3.0, 3.0, 4, 10, 0x5fa8d3);
     gb.cylinder(0, 13, 0, 3.2, 0, 1.6, 10, 0x3f7fa6);
   } else {

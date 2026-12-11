@@ -18,7 +18,11 @@ export class RoadTool implements Tool {
   private ctrlMarker: THREE.Mesh;
   private last: V2 = { x: 0, z: 0 };
 
-  constructor(private ctx: ToolContext, public type: RoadType, public mode: RoadMode) {
+  constructor(
+    private ctx: ToolContext,
+    public type: RoadType,
+    public mode: RoadMode,
+  ) {
     this.marker = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.4, 16), MAT.ghostOk);
     this.ctrlMarker = new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd34d }));
     this.marker.renderOrder = this.ctrlMarker.renderOrder = 5;

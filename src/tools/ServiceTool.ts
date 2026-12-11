@@ -15,7 +15,10 @@ export class ServiceTool implements Tool {
   private pos = { x: 0, z: 0, rot: 0 };
   private last: V2 = { x: 0, z: 0 };
 
-  constructor(private ctx: ToolContext, public service: ServiceKey) {
+  constructor(
+    private ctx: ToolContext,
+    public service: ServiceKey,
+  ) {
     this.ghost = serviceObject(service);
   }
 

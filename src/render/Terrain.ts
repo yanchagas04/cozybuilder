@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAP_HALF } from '../roads/RoadGraph';
-import { rng } from '../math/bezier';
+import { Rng } from '../math/random';
 import { GeoBuilder } from './GeoBuilder';
 import { MAT, PALETTE } from './materials';
 
@@ -9,13 +9,16 @@ export function createTerrain(scene: THREE.Scene): THREE.Mesh {
   // área construível
   const g = new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2, 1, 1);
   g.rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: PALETTE.grass, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  const ground = new THREE.Mesh(
+    g,
+    new THREE.MeshLambertMaterial({ color: PALETTE.grass, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+  );
   ground.receiveShadow = true;
   ground.name = 'ground';
   scene.add(ground);
 
   // anel externo ondulado (flat shading)
-  const R = rng(7);
+  const R = new Rng(7).next;
   const outer = new THREE.PlaneGeometry(3600, 3600, 90, 90);
   outer.rotateX(-Math.PI / 2);
   const p = outer.getAttribute('position');

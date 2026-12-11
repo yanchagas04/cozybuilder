@@ -13,7 +13,10 @@ export class ZoneTool implements Tool {
   private ring: THREE.Mesh;
   static sizeIndex = 1;
 
-  constructor(private ctx: ToolContext, public zone: Zone) {
+  constructor(
+    private ctx: ToolContext,
+    public zone: Zone,
+  ) {
     this.ring = new THREE.Mesh(
       new THREE.RingGeometry(0.92, 1, 40).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }),

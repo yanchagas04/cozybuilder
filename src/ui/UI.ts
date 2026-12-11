@@ -44,7 +44,10 @@ export class UI {
   private tooltipEl: HTMLElement;
   private hintKey = 'hintNone';
 
-  constructor(private game: Game, private act: UIActions) {
+  constructor(
+    private game: Game,
+    private act: UIActions,
+  ) {
     document.body.append(
       el(`<div id="hud" class="ui">
         <div class="logo">🏘️ CozyBuilder</div>
@@ -93,9 +96,11 @@ export class UI {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-speed]');
       if (b) this.setSpeed(Number(b.dataset.speed));
     });
-    document.querySelectorAll<HTMLElement>('.cat').forEach((b) =>
-      b.addEventListener('click', () => this.openCategory(this.category === b.dataset.cat ? null : (b.dataset.cat as Category))),
-    );
+    document
+      .querySelectorAll<HTMLElement>('.cat')
+      .forEach((b) =>
+        b.addEventListener('click', () => this.openCategory(this.category === b.dataset.cat ? null : (b.dataset.cat as Category))),
+      );
     $('#b-budget').onclick = () => this.togglePanel('budget');
     $('#b-settings').onclick = () => this.togglePanel('settings');
     $('#b-save').onclick = () => act.save();
@@ -203,7 +208,9 @@ export class UI {
     const sub = $('#sub');
     sub.innerHTML = '';
     const opt = (label: string, on: boolean, fn: () => void, extra = '', small = '') => {
-      const b = el(`<button class="opt ${on ? 'on' : ''}">${extra}<span class="lbl"></span>${small ? `<small>${small}</small>` : ''}</button>`);
+      const b = el(
+        `<button class="opt ${on ? 'on' : ''}">${extra}<span class="lbl"></span>${small ? `<small>${small}</small>` : ''}</button>`,
+      );
       b.querySelector('.lbl')!.textContent = label;
       b.onclick = () => {
         fn();
@@ -227,14 +234,18 @@ export class UI {
       opt(t('zoneI'), this.zone === 'I', () => (this.zone = 'I'), sw('var(--I)'));
       opt(t('zoneNone'), this.zone === 'none', () => (this.zone = 'none'), sw('#e5e5e5'));
       sep();
-      ['S', 'M', 'L', 'XL'].forEach((s, i) =>
-        opt(s, ZoneTool.sizeIndex === i, () => ZoneTool.setSize(i), '', i === 0 ? t('brush') : ''),
-      );
+      ['S', 'M', 'L', 'XL'].forEach((s, i) => opt(s, ZoneTool.sizeIndex === i, () => ZoneTool.setSize(i), '', i === 0 ? t('brush') : ''));
     } else if (this.category === 'services') {
       for (const k of SERVICE_KEYS) {
         const d = SERVICE_DEFS[k];
         const prod = d.power ? `⚡ ${d.power} MW` : `💧 ${d.water} m³`;
-        opt(t(k), this.service === k, () => (this.service = k), `<span class="ico">${SERVICE_ICON[k]}</span>`, `${money(d.cost)} · ${prod}`);
+        opt(
+          t(k),
+          this.service === k,
+          () => (this.service = k),
+          `<span class="ico">${SERVICE_ICON[k]}</span>`,
+          `${money(d.cost)} · ${prod}`,
+        );
       }
     }
   }
@@ -280,12 +291,14 @@ export class UI {
   private renderBudget(p: HTMLElement): void {
     const g = this.game;
     const b = g.budget;
-    const row = (k: string, v: number, cls = '') => `<div class="row ${cls}"><span>${k}</span><b class="${v >= 0 ? 'pos' : 'neg'}">${money(v)}</b></div>`;
+    const row = (k: string, v: number, cls = '') =>
+      `<div class="row ${cls}"><span>${k}</span><b class="${v >= 0 ? 'pos' : 'neg'}">${money(v)}</b></div>`;
     p.innerHTML = `${this.header(t('budget'))}
       <h4>${t('taxes')}</h4>
       ${(['R', 'C', 'I'] as const)
         .map(
-          (z) => `<div class="slider"><span>${t('tax' + z)}</span><input type="range" min="1" max="29" value="${g.taxes[z]}" data-tax="${z}"/><b id="tax-${z}">${g.taxes[z]}%</b></div>`,
+          (z) =>
+            `<div class="slider"><span>${t(`tax${z}`)}</span><input type="range" min="1" max="29" value="${g.taxes[z]}" data-tax="${z}"/><b id="tax-${z}">${g.taxes[z]}%</b></div>`,
         )
         .join('')}
       <h4>${t('income')}</h4>
@@ -365,7 +378,7 @@ export class UI {
       return;
     }
     const def = ZONE_DEFS[b.zone!][b.level - 1];
-    const name = t('zone' + b.zone);
+    const name = t(`zone${b.zone}`);
     const status = b.abandoned ? t('abandoned') : !b.powered ? t('noPower') : !b.watered ? t('noWater') : t('statusOk');
     const ok = !b.abandoned && b.powered && b.watered;
     p.innerHTML = `${this.header(`${name} · ${t('level', { n: b.level })}`)}

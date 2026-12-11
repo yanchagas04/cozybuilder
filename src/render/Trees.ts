@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { type V2, rng } from '../math/bezier';
+import type { V2 } from '../math/bezier';
+import { Rng } from '../math/random';
 import { SpatialHash } from '../math/SpatialHash';
 import { MAP_HALF } from '../roads/RoadGraph';
 import { GeoBuilder } from './GeoBuilder';
@@ -27,7 +28,7 @@ export class Trees {
     gb.blob(0.4, 5.0, 0.2, 1.4, PALETTE.leaves[1]);
     const geo = gb.build();
 
-    const R = rng(seed);
+    const R = new Rng(seed).next;
     const pts: V2[] = [];
     // bosques: aglomerados ao redor de centros aleatórios
     for (let k = 0; k < 40; k++) {
@@ -46,7 +47,9 @@ export class Trees {
       const side = Math.floor(R() * 4);
       const along = (R() * 2 - 1) * (MAP_HALF + 150);
       const out = MAP_HALF + 8 + R() * 120;
-      pts.push(side === 0 ? { x: along, z: -out } : side === 1 ? { x: along, z: out } : side === 2 ? { x: -out, z: along } : { x: out, z: along });
+      pts.push(
+        side === 0 ? { x: along, z: -out } : side === 1 ? { x: along, z: out } : side === 2 ? { x: -out, z: along } : { x: out, z: along },
+      );
     }
 
     this.mesh = new THREE.InstancedMesh(geo, MAT.vertex, pts.length);
@@ -104,7 +107,7 @@ export class Trees {
   removeIndices(ids: number[]): void {
     for (const i of ids) {
       const t = this.trees[i];
-      if (!t || !t.alive) continue;
+      if (!t?.alive) continue;
       t.alive = false;
       this.mesh.setMatrixAt(i, this.hidden);
     }
