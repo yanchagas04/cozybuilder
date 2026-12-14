@@ -26,7 +26,7 @@ export const ZONE_DEFS: Record<ZoneKind, ZoneLevelDef[]> = {
 };
 
 /** População mínima da cidade para um prédio subir ao nível 2 / 3. */
-export const LEVEL_POP = [0, 350, 1400];
+export const LEVEL_POP = [0, 500, 2000];
 
 export type Resource = 'power' | 'water';
 
@@ -64,13 +64,13 @@ export interface ServiceDef {
 }
 
 export const SERVICE_DEFS: Record<ServiceKey, ServiceDef> = {
-  wind: { resource: 'power', w: 8, d: 8, cost: 2000, upkeep: 40, power: 8, water: 0, terrain: 'wind' },
+  wind: { resource: 'power', w: 8, d: 8, cost: 2000, upkeep: 40, power: 10, water: 0, terrain: 'wind' },
   solar: { resource: 'power', w: 30, d: 22, cost: 9000, upkeep: 90, power: 20, water: 0 },
   coal: { resource: 'power', w: 28, d: 22, cost: 22000, upkeep: 700, power: 100, water: 0, pollution: { strength: 1, radius: 150 } },
   gas: { resource: 'power', w: 24, d: 18, cost: 45000, upkeep: 1200, power: 180, water: 0, pollution: { strength: 0.6, radius: 90 } },
   nuclear: { resource: 'power', w: 44, d: 34, cost: 250000, upkeep: 5000, power: 1000, water: 0, awayFromHomes: 120 },
   substation: { resource: 'power', w: 8, d: 8, cost: 3000, upkeep: 60, power: 0, water: 0, extender: true },
-  waterTower: { resource: 'water', w: 8, d: 8, cost: 1500, upkeep: 30, power: 0, water: 6 },
+  waterTower: { resource: 'water', w: 8, d: 8, cost: 1500, upkeep: 30, power: 0, water: 10 },
   well: { resource: 'water', w: 8, d: 8, cost: 4000, upkeep: 60, power: 0, water: 25, terrain: 'aquifer' },
   pump: { resource: 'water', w: 18, d: 14, cost: 20000, upkeep: 500, power: 0, water: 90, terrain: 'aquifer' },
   treatment: { resource: 'water', w: 30, d: 22, cost: 60000, upkeep: 1400, power: 0, water: 300, pollution: { strength: 0.3, radius: 60 } },

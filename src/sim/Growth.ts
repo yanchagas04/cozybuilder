@@ -7,7 +7,7 @@ export const GROWTH = {
   minDemand: 8,
   maxPerZonePerDay: 3,
   /** pontos de demanda por prédio novo ao dia */
-  demandPerBuilding: 45,
+  demandPerBuilding: 130,
 };
 
 export interface Spawn {

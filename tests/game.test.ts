@@ -193,13 +193,13 @@ describe('game', () => {
     // fontes antigas não são penalizadas pelos mapas do terreno
     const towers = [...g.buildings.values()].filter((b) => b.service === 'waterTower' || b.service === 'wind');
     expect(towers.every((b) => b.service !== 'wind' || b.fullOutput)).toBe(true);
-    expect(g.stats.powerProd).toBe(16);
+    expect(g.stats.powerProd).toBe(20);
   });
 
   it('a eólica produz conforme o vento e o poço exige lençol freático', () => {
     const g = city(1);
     const { power, factor } = g.productionOf('wind', 100, 100);
-    expect(power).toBeCloseTo(8 * factor);
+    expect(power).toBeCloseTo(10 * factor);
     expect(factor).toBeGreaterThanOrEqual(0.5);
     expect(factor).toBeLessThanOrEqual(1);
     g.money = 1e6;
@@ -215,6 +215,7 @@ describe('game', () => {
   it('usina a carvão polui e segura o nível das casas vizinhas', () => {
     const g = city(1);
     g.money = 1e6;
+    g.milestone = 2;
     g.graph.commit(g.graph.plan(free(-200, 200), null, free(200, 200), 'street'));
     expect(g.placeService('coal', 0, 183, 0)).toBe(true);
     expect(g.pollution.at(0, 183)).toBeGreaterThan(0.8);

@@ -21,6 +21,8 @@ npm test         # testes de geometria e simulação
   A **estação elevatória** renova o alcance.
 - Quanto mais longe da fonte, maior a perda. A produção da eólica depende do vento, e poços dependem do lençol
   freático. Os botões à esquerda mostram os mapas; carvão e gás poluem as casas próximas.
+- Atingir 500, 2.000, 5.000 e 15.000 habitantes libera construções, dá um bônus e aumenta o empréstimo.
+- Ao começar, escolha Fácil, Normal, Difícil ou Sandbox.
 - Prédios crescem sozinhos conforme a demanda R/C/I e sobem de nível com a população.
   Sem energia ou água por muito tempo, eles são abandonados.
 - **Orçamento**: ajuste os impostos e peça empréstimos.

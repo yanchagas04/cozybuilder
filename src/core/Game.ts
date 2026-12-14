@@ -13,7 +13,9 @@ import { type Building, createBuilding, type NewBuilding } from '../sim/Building
 import { type Stats, serviceUpkeep, zoneStats } from '../sim/CityStats';
 import { simulateBuildings } from '../sim/Day';
 import { type DemandValues, type Taxes, smoothDemand, targetDemand } from '../sim/Demand';
-import { type Budget, DAYS_PER_MONTH, LOAN_AMOUNT, type Loan, monthlyBudget, newLoan, START_MONEY } from '../sim/Economy';
+import { DIFFICULTIES, type Difficulty } from '../sim/Difficulty';
+import { type Budget, DAYS_PER_MONTH, type Loan, monthlyBudget, newLoan } from '../sim/Economy';
+import { MILESTONES, milestoneFor, unlockMilestone } from '../sim/Milestones';
 import { pipesAlong, polesAlong } from '../sim/AutoNetwork';
 import { planGrowth } from '../sim/Growth';
 import { isLinked, type LinkState, MIN_PIPE, Networks, type NetworksJSON, ResourceGrid, type Station } from '../sim/Network';
@@ -30,6 +32,7 @@ type GameEvents = {
   toast: { key: string; params?: Record<string, string | number>; kind?: 'info' | 'error' };
   month: Budget;
   changed: null;
+  milestone: number;
 };
 
 export interface SaveData {
@@ -38,6 +41,9 @@ export interface SaveData {
   /** ausentes em saves v1 */
   networks?: NetworksJSON;
   mapSeed?: number;
+  /** ausentes em saves antigos */
+  difficulty?: Difficulty;
+  milestone?: number;
   cells: CellMemo[];
   buildings: {
     id: number;
@@ -81,7 +87,10 @@ export class Game {
   buildings = new Map<number, Building>();
   nextBuildingId = 1;
 
-  money = START_MONEY;
+  difficulty: Difficulty = 'normal';
+  /** índice do maior marco de população já atingido */
+  milestone = 0;
+  money = DIFFICULTIES.normal.startMoney;
   day = 0;
   speed = 1;
   taxes: Taxes = { R: 10, C: 10, I: 10 };
@@ -150,13 +159,50 @@ export class Game {
     this.events.emit('toast', { key, params, kind });
   }
 
+  /** Preço de construção já ajustado pela dificuldade. */
+  price(base: number): number {
+    return Math.round(base * DIFFICULTIES[this.difficulty].cost);
+  }
+
+  get sandbox(): boolean {
+    return DIFFICULTIES[this.difficulty].free;
+  }
+
+  canAfford(cost: number): boolean {
+    return this.sandbox || cost <= 0 || this.money >= cost;
+  }
+
+  /** Paga um preço (já ajustado). No sandbox não desconta nada. */
   spend(cost: number): boolean {
-    if (cost > 0 && this.money < cost) {
+    if (!this.canAfford(cost)) {
       this.toast('noMoney', undefined, 'error');
       return false;
     }
-    this.money -= cost;
+    if (!this.sandbox) this.money -= cost;
     return true;
+  }
+
+  /** Devolve metade do que foi pago por uma construção demolida. */
+  private refund(base: number): void {
+    if (!this.sandbox) this.money += Math.round(this.price(base) * 0.5);
+  }
+
+  isUnlocked(key: ServiceKey): boolean {
+    return this.sandbox || this.milestone >= unlockMilestone(key);
+  }
+
+  get loanAmount(): number {
+    return MILESTONES[this.milestone].loan;
+  }
+
+  private checkMilestones(): void {
+    const reached = milestoneFor(this.stats.residents);
+    while (this.milestone < reached) {
+      this.milestone++;
+      const m = MILESTONES[this.milestone];
+      if (!this.sandbox) this.money += m.bonus;
+      this.events.emit('milestone', this.milestone);
+    }
   }
 
   // ------------------------------------------------------------------ redes
@@ -241,7 +287,7 @@ export class Game {
   buildPole(p: V2): boolean {
     if (this.networks.poleAt(p)) return true;
     if (Math.abs(p.x) > MAP_HALF || Math.abs(p.z) > MAP_HALF || this.serviceBlocked(p, 0.3)) return false;
-    if (!this.spend(NETWORK.poleCost)) return false;
+    if (!this.spend(this.price(NETWORK.poleCost))) return false;
     this.networks.addPole(p);
     this.trees.clear(p, 3);
     this.events.emit('changed', null);
@@ -250,12 +296,12 @@ export class Game {
 
   removePole(id: number): void {
     if (!this.networks.removePole(id)) return;
-    this.money += Math.round(NETWORK.poleCost * 0.5);
+    this.refund(NETWORK.poleCost);
     this.events.emit('changed', null);
   }
 
   pipeCost(a: V2, b: V2): number {
-    return Math.round(Math.hypot(b.x - a.x, b.z - a.z) * NETWORK.pipeCostPerM);
+    return this.price(Math.hypot(b.x - a.x, b.z - a.z) * NETWORK.pipeCostPerM);
   }
 
   buildPipe(from: V2, to: V2): boolean {
@@ -271,7 +317,7 @@ export class Game {
   removePipe(id: number): void {
     const e = this.networks.pipes.get(id);
     if (!e) return;
-    this.money += Math.round(this.networks.pipeLength(e) * NETWORK.pipeCostPerM * 0.5);
+    this.refund(this.networks.pipeLength(e) * NETWORK.pipeCostPerM);
     this.networks.removePipe(id);
     this.events.emit('changed', null);
   }
@@ -306,7 +352,7 @@ export class Game {
 
   buildRoad(plan: RoadPlan): boolean {
     if (!plan.valid) return false;
-    if (!this.spend(plan.cost)) return false;
+    if (!this.spend(this.price(plan.cost))) return false;
     const created = this.graph.commit(plan);
     for (const id of created) {
       const seg = this.graph.segs.get(id)!;
@@ -321,7 +367,7 @@ export class Game {
   bulldozeSeg(id: number): void {
     const seg = this.graph.segs.get(id);
     if (!seg) return;
-    this.money += Math.round(seg.length * ROAD_TYPES[seg.type].costPerM * 0.5);
+    this.refund(seg.length * ROAD_TYPES[seg.type].costPerM);
     this.graph.removeSeg(id);
     this.refreshLayout();
   }
@@ -374,7 +420,7 @@ export class Game {
       if (cell && cell.buildingId === id) cell.buildingId = null;
       this.zones.version++;
     }
-    if (b.kind === 'service' && refund) this.money += Math.round(SERVICE_DEFS[b.service!].cost * 0.5);
+    if (b.kind === 'service' && refund) this.refund(SERVICE_DEFS[b.service!].cost);
   }
 
   bulldozeBuilding(id: number): void {
@@ -398,6 +444,7 @@ export class Game {
 
   validateService(key: ServiceKey, x: number, z: number, rot: number): string | null {
     const d = SERVICE_DEFS[key];
+    if (!this.isUnlocked(key)) return 'locked';
     const pts: V2[] = [];
     const c = Math.cos(rot);
     const s = Math.sin(rot);
@@ -417,7 +464,7 @@ export class Game {
       for (const c of this.zones.cells.values()) if (c.zone === 'R' && Math.hypot(c.x - x, c.z - z) < d.awayFromHomes) return 'nearHomes';
     }
     if (this.graph.clearance({ x, z }, 80) - Math.max(d.w, d.d) / 2 > 14) return 'needRoad';
-    if (this.money < d.cost) return 'noMoney';
+    if (!this.canAfford(this.price(d.cost))) return 'noMoney';
     return null;
   }
 
@@ -428,7 +475,7 @@ export class Game {
       return false;
     }
     const d = SERVICE_DEFS[key];
-    this.spend(d.cost);
+    this.spend(this.price(d.cost));
     this.addBuilding({ kind: 'service', service: key, level: 1, variant: 0, x, z, rot }, true);
     this.trees.clear({ x, z }, Math.max(d.w, d.d) / 2 + 3);
     this.refreshLayout();
@@ -476,6 +523,8 @@ export class Game {
       networkUpkeep: this.networks.upkeep(),
       loan: this.loan,
       taxes: this.taxes,
+      incomeFactor: DIFFICULTIES[this.difficulty].income,
+      costFactor: DIFFICULTIES[this.difficulty].cost,
     });
   }
 
@@ -511,6 +560,7 @@ export class Game {
       this.toast('needUtilities', undefined, 'error');
     }
     this.computeStats();
+    this.checkMilestones();
     this.demand = smoothDemand(this.demand, targetDemand(this.stats, this.taxes));
     this.budget = this.computeBudget();
 
@@ -531,7 +581,7 @@ export class Game {
 
   private endOfMonth(): void {
     const bud = this.computeBudget();
-    this.money += bud.balance;
+    if (!this.sandbox) this.money += bud.balance;
     if (this.loan) {
       this.loan.remaining -= bud.loan;
       if (this.loan.remaining <= 0.5) {
@@ -545,8 +595,8 @@ export class Game {
 
   takeLoan(): void {
     if (this.loan) return;
-    this.loan = newLoan();
-    this.money += LOAN_AMOUNT;
+    this.loan = newLoan(this.loanAmount);
+    this.money += this.loanAmount;
     this.budget = this.computeBudget();
   }
 
@@ -582,6 +632,8 @@ export class Game {
       graph: this.graph.toJSON(),
       networks: this.networks.toJSON(),
       mapSeed: this.maps.seed,
+      difficulty: this.difficulty,
+      milestone: this.milestone,
       cells: this.zones.memo(),
       buildings: [...this.buildings.values()].map((b) => ({
         id: b.id,
@@ -631,6 +683,7 @@ export class Game {
     if (s.networks) this.networks.load(s.networks);
     for (const b of s.buildings) this.addBuilding(b, false);
     this.nextBuildingId = s.nextBuildingId;
+    this.difficulty = s.difficulty ?? 'normal';
     this.money = s.money;
     this.day = s.day;
     this.taxes = { ...s.taxes };
@@ -645,6 +698,8 @@ export class Game {
     this.invalidateGrids();
     this.updatePollution();
     this.computeStats();
+    // saves sem marco registrado: deduz da população, sem pagar bônus
+    this.milestone = s.milestone ?? milestoneFor(this.stats.residents);
     this.budget = this.computeBudget();
     this.zoneView.dirty();
   }
@@ -673,15 +728,16 @@ export class Game {
     if (supplied.power.size || supplied.water.size) this.toast('migrated');
   }
 
-  reset(): void {
+  reset(difficulty: Difficulty = this.difficulty, seed = randomSeed()): void {
     this.clear();
-    this.money = START_MONEY;
+    this.difficulty = difficulty;
+    this.milestone = 0;
+    this.money = DIFFICULTIES[difficulty].startMoney;
     this.day = 0;
     this.taxes = { R: 10, C: 10, I: 10 };
     this.demand = { R: 75, C: 15, I: 30 };
     this.loan = null;
     this.lastMonth = null;
-    const seed = randomSeed();
     this.rng = new Rng(seed);
     this.maps = new TerrainMaps(seed);
     this.nextBuildingId = 1;

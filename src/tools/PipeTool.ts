@@ -45,7 +45,7 @@ export class PipeTool implements Tool {
     this.preview.rotation.y = Math.atan2(end.x - a.x, end.z - a.z);
     this.preview.scale.z = Math.max(0.1, Math.hypot(end.x - a.x, end.z - a.z));
     const cost = this.ctx.game.pipeCost(a, end);
-    this.ctx.tooltip(`${t('pipes')} · ${money(cost)}`, cost > this.ctx.game.money);
+    this.ctx.tooltip(`${t('pipes')} · ${money(cost)}`, !this.ctx.game.canAfford(cost));
   }
 
   down(p: V2, e: PointerEvent): void {

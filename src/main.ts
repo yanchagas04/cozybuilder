@@ -64,10 +64,11 @@ const ui = new UI(game, {
     if (!s) return game.toast('importError', undefined, 'error');
     loadData(s);
   },
-  newGame: () => {
-    game.reset();
+  newGame: (difficulty) => {
+    game.reset(difficulty);
     ui.closePanel();
     ui.openCategory(null);
+    ui.refresh();
   },
 });
 
@@ -184,7 +185,10 @@ function frame(now: number): void {
   if (!res.ok) await setLanguage('en');
   const save = readSave();
   if (save) loadData(save);
-  else ui.toast(t('welcome'));
+  else {
+    ui.toast(t('welcome'));
+    ui.showNewGame();
+  }
   setTool(tool);
   requestAnimationFrame(frame);
 })();

@@ -130,7 +130,7 @@ Poluição:
 
 | Fonte | Custo | Manut./mês | Produção | Custo por MW | Local | Poluição | Desbloqueio |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Eólica | $2.000 | $40 | 8 MW × vento | $250–500 | Vento | — | Início |
+| Eólica | $2.000 | $40 | 10 MW × vento | $200–400 | Vento | — | Início |
 | Solar | $9.000 | $90 | 20 MW | $450 | — | — | 500 hab. |
 | Carvão | $22.000 | $700 | 100 MW | $220 | — | Alta, raio 150 m | 2.000 hab. |
 | Gás | $45.000 | $1.200 | 180 MW | $250 | — | Média, raio 90 m | 5.000 hab. |
@@ -140,7 +140,7 @@ Poluição:
 
 | Fonte | Custo | Manut./mês | Produção | Custo por m³ | Local | Poluição | Desbloqueio |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Caixa d'água | $1.500 | $30 | 6 m³ | $250 | — | — | Início |
+| Caixa d'água | $1.500 | $30 | 10 m³ | $150 | — | — | Início |
 | Poço | $4.000 | $60 | 25 m³ × lençol | $160–530 | Lençol ≥ 0,3 | — | 500 hab. |
 | Bombeamento | $20.000 | $500 | 90 m³ × lençol | $220–740 | Lençol ≥ 0,3 | — | 2.000 hab. |
 | Tratamento | $60.000 | $1.400 | 300 m³ | $200 | — | Baixa, raio 60 m | 5.000 hab. |
@@ -160,6 +160,9 @@ custo por MW parecido ou menor, mas exigem muito capital de uma vez, poluem ou d
 
 ### 2.4 Marcos de população
 
+**Feito** (2026-12-14). `LEVEL_POP` passou de 0/350/1.400 para 0/500/2.000. Saves sem marco registrado o deduzem
+da população, sem pagar bônus. O empréstimo oferecido é sempre o máximo do marco.
+
 | Marco | Bônus | Empréstimo máximo | Libera |
 | --- | --- | --- | --- |
 | Início | — | $30.000 | Ruas, avenidas, R/C/I, eólica, caixa d'água, postes, canos |
@@ -175,6 +178,9 @@ custo por MW parecido ou menor, mas exigem muito capital de uma vez, poluem ou d
 
 ### 2.5 Dificuldade e sandbox
 
+**Feito** (2026-12-14). Construção, manutenção, reembolsos e preços na interface seguem o modo. O modo é
+escolhido na primeira partida e em "Nova cidade". Os bônus de marco não mudam com o modo.
+
 Escolhida ao iniciar uma partida nova; fica no save e aparece no painel de orçamento.
 
 | Modo | Dinheiro inicial | Receita | Construção e manutenção | Marcos |
@@ -187,6 +193,9 @@ Escolhida ao iniciar uma partida nova; fica no save e aparece no painel de orça
 Saves v1 carregam como Normal.
 
 ### 2.6 Balanceamento final
+
+**Feito** (2026-12-14): o ritmo está ajustado. A regra do dinheiro acumulado passou para a fase 3
+(ver "Resultado da 2.6" no fim).
 
 - Rodar `npm run balance` em todos os modos e ajustar os números até cumprir as metas abaixo.
 - Registrar antes/depois neste arquivo.
@@ -207,11 +216,12 @@ Regras que o simulador verifica:
 - Nenhum cenário de referência fica mais de 12 meses seguidos sem dinheiro para a próxima construção útil.
 - Com imposto em 10%, o saldo mensal é positivo depois do 3º mês em uma cidade com serviço suficiente.
 - O dinheiro acumulado não passa de ~24 meses de receita no cenário grande (limite contra o excesso no fim do jogo).
+  **Adiada para a fase 3**: o excedente será gasto em bem-estar da população.
 
 ## Riscos e pontos em aberto
 
-- **Excesso de dinheiro no fim do jogo.** Sem custos que cresçam com a cidade, só os números (manutenção e marcos
-  caros) seguram isso. Se a meta de 24 meses de receita falhar no simulador, voltamos a discutir.
+- **Excesso de dinheiro no fim do jogo.** Decidido em 2026-12-14: será gasto em bem-estar da população (fase 3),
+  sem custos que cresçam com a cidade.
 - **Trabalho manual da rede.** Colocar postes em toda rua pode cansar. A ferramenta arrasta e coloca vários de uma vez;
   se não bastar, avaliar um atalho "acompanhar a rua".
 - **Desempenho.** Dijkstra e mapas de calor recalculam só quando a rede muda; poluição é recalculada quando fontes
@@ -239,3 +249,40 @@ Ritmo depois das etapas 2.2 e 2.3 (mês em que a população é atingida):
 
 As redes encarecem muito o começo (a cidade média fica quase parada nos 2 primeiros anos) e o fim do jogo
 ainda sobra dinheiro. Ajustar na etapa 2.6.
+- 2026-12-14: etapas 2.4, 2.5 e 2.6.
+
+## Resultado da 2.6
+
+Mudanças nos números (antes → depois):
+
+| Número | Antes | Depois |
+| --- | --- | --- |
+| `GROWTH.demandPerBuilding` | 45 | 130 |
+| Chance diária de subir para nível 2 | 1,5% | 0,8% |
+| Chance diária de subir para nível 3 | 1,5% | 0,06% |
+| Eólica | 8 MW | 10 MW |
+| Caixa d'água | 6 m³ | 10 m³ |
+
+O simulador também mudou: em vez de construir todas as ruas no primeiro dia, o jogador automático abre uma rua
+por vez quando faltam lotes residenciais e há dinheiro. Os números abaixo não são comparáveis com as tabelas
+anteriores deste arquivo.
+
+Mês em que a população é atingida (semente fixa):
+
+| Modo e cidade | 500 | 2.000 | 5.000 | 15.000 |
+| --- | --- | --- | --- | --- |
+| Meta (Normal) | 6–12 | 24–36 | 48–72 | 120–180 |
+| Normal, pequena | 11 | 29 | — | — |
+| Normal, média | 11 | 31 | 55 | — |
+| Normal, grande | 11 | 31 | 46 | 90 |
+| Fácil, pequena / média / grande | 11 / 11 / 11 | 27 / 24 / 24 | — / — / 48 | — |
+| Difícil, pequena / média / grande | 12 / 13 / 16 | 45 / 46 / 43 | — / 69 / 82 | — / — / 143 |
+
+- **500 e 2.000 habitantes** ficam dentro da meta no Normal nas três cidades; o CI exige isso
+  (`tests/balance.test.ts`), além de saldo positivo, sem falência e sem abandono.
+- **5.000 e 15.000** variam muito com o mapa (em outras sementes, 5.000 entre o mês 45 e o 94, e 15.000 entre o
+  86 e nunca em 15 anos). Ficam só no relatório. A cidade pequena não tem lotes para chegar lá em 15 anos.
+- **Dinheiro acumulado (meta: até 24 meses de receita): não cumprida.** No Normal o caixa final é de 63 a 92 meses de
+  receita. Só com custos fixos o saldo continua sendo ~75% da receita depois que a cidade para de crescer.
+  **Decidido:** o excedente será gasto em bem-estar da população na fase 3, onde a meta volta a ser medida.
+- O dinheiro ainda pode ficar negativo sem consequência (não há falência).

@@ -2,12 +2,13 @@ import { NETWORK, type Resource, SERVICE_DEFS, SERVICE_KEYS, type ServiceKey, ZO
 import type { Game } from '../core/Game';
 import { LANGUAGES, applyDom, currentLanguage, isAutoTranslated, onLanguageChange, setLanguage, t } from '../i18n/i18n';
 import type { OverlayKind } from '../render/OverlayRenderer';
-import type { RoadType } from '../roads/RoadGraph';
+import { ROAD_TYPES, type RoadType } from '../roads/RoadGraph';
 import type { RoadMode } from '../tools/RoadTool';
 import { money } from '../tools/Tool';
 import { ZoneTool } from '../tools/ZoneTool';
 import type { Zone } from '../zoning/ZoneGrid';
-import { LOAN_AMOUNT } from '../sim/Economy';
+import { type Difficulty, DIFFICULTIES, DIFFICULTY_KEYS } from '../sim/Difficulty';
+import { MILESTONES, unlockMilestone } from '../sim/Milestones';
 import { isLinked, lossFactor } from '../sim/Network';
 
 export type Category = 'roads' | 'zones' | 'power' | 'water' | 'bulldoze' | null;
@@ -25,7 +26,7 @@ export interface UIActions {
   load(): void;
   exportFile(): void;
   importFile(): void;
-  newGame(): void;
+  newGame(difficulty: Difficulty): void;
 }
 
 const SERVICE_ICON: Record<ServiceKey, string> = {
@@ -67,7 +68,7 @@ export class UI {
   private utility: Record<Resource, ServiceKey | 'line'> = { power: 'line', water: 'line' };
   private removePipes = false;
   private layer: OverlayKind | null = null;
-  private panel: 'budget' | 'settings' | 'info' | null = null;
+  private panel: 'budget' | 'settings' | 'info' | 'newGame' | null = null;
   private selected: number | null = null;
   private tooltipEl: HTMLElement;
   private hintKey = 'hintNone';
@@ -80,7 +81,7 @@ export class UI {
       el(`<div id="hud" class="ui">
         <div class="logo">🏘️ CozyBuilder</div>
         <div class="stat"><small data-i18n="money"></small><b id="s-money"></b><small id="s-balance"></small></div>
-        <div class="stat"><small data-i18n="population"></small><b id="s-pop"></b></div>
+        <div class="stat"><small data-i18n="population"></small><b id="s-pop"></b><small id="s-milestone"></small></div>
         <div class="stat"><small id="s-date"></small>
           <div class="speed" id="speed">
             <button data-speed="0" data-i18n-title="speedPause">⏸</button>
@@ -149,6 +150,12 @@ export class UI {
       this.toast(t('monthReport', { amount: (b.balance >= 0 ? '+' : '') + money(b.balance) }));
       if (this.panel === 'budget') this.renderPanel();
     });
+    game.events.on('milestone', (i) => {
+      const m = MILESTONES[i];
+      this.toast(t('milestoneReached', { name: t(m.key), items: m.unlocks.map((k) => t(k)).join(', '), bonus: money(m.bonus) }));
+      this.renderSub();
+      if (this.panel) this.renderPanel();
+    });
     onLanguageChange(() => this.relabel());
     this.relabel();
     this.refresh();
@@ -204,8 +211,12 @@ export class UI {
   refresh(): void {
     const g = this.game;
     const st = g.stats;
-    $('#s-money').textContent = money(g.money);
-    $('#s-money').className = g.money < 0 ? 'neg' : '';
+    $('#s-money').textContent = g.sandbox ? '∞' : money(g.money);
+    $('#s-money').className = !g.sandbox && g.money < 0 ? 'neg' : '';
+    const next = MILESTONES[g.milestone + 1];
+    $('#s-milestone').textContent = next
+      ? `${t(MILESTONES[g.milestone].key)} → ${next.population.toLocaleString()}`
+      : t(MILESTONES[g.milestone].key);
     const bal = g.budget.balance;
     const be = $('#s-balance');
     be.textContent = `${bal >= 0 ? '+' : ''}${money(bal)}`;
@@ -239,7 +250,9 @@ export class UI {
     if (this.category === 'roads') this.act.road(this.roadType, this.roadMode);
     else if (this.category === 'zones') this.act.zone(this.zone);
     else if (this.category === 'power' || this.category === 'water') {
-      const item = this.utility[this.category];
+      let item = this.utility[this.category];
+      // depois de uma cidade nova, a construção escolhida pode estar bloqueada
+      if (item !== 'line' && !this.game.isUnlocked(item)) item = this.utility[this.category] = 'line';
       if (item !== 'line') this.act.service(item);
       else if (this.category === 'power') this.act.poles();
       else this.act.pipes();
@@ -261,12 +274,22 @@ export class UI {
         this.applyTool();
       };
       sub.append(b);
+      return b as HTMLButtonElement;
     };
     const sep = () => sub.append(el('<div class="sep"></div>'));
 
     if (this.category === 'roads') {
-      opt(t('street'), this.roadType === 'street', () => (this.roadType = 'street'), '<span class="ico">🛤️</span>', '$8/m');
-      opt(t('avenue'), this.roadType === 'avenue', () => (this.roadType = 'avenue'), '<span class="ico">🛣️</span>', '$20/m');
+      for (const [type, icon] of [
+        ['street', '🛤️'],
+        ['avenue', '🛣️'],
+      ] as const)
+        opt(
+          t(type),
+          this.roadType === type,
+          () => (this.roadType = type),
+          `<span class="ico">${icon}</span>`,
+          `$${+(ROAD_TYPES[type].costPerM * DIFFICULTIES[this.game.difficulty].cost).toFixed(1)}/m`,
+        );
       sep();
       opt(t('straight'), this.roadMode === 'straight', () => (this.roadMode = 'straight'), '<span class="ico">📏</span>');
       opt(t('curved'), this.roadMode === 'curved', () => (this.roadMode = 'curved'), '<span class="ico">〰️</span>');
@@ -280,7 +303,8 @@ export class UI {
       ['S', 'M', 'L', 'XL'].forEach((s, i) => opt(s, ZoneTool.sizeIndex === i, () => ZoneTool.setSize(i), '', i === 0 ? t('brush') : ''));
     } else if (this.category === 'power' || this.category === 'water') {
       const res = this.category;
-      const lineCost = res === 'power' ? money(NETWORK.poleCost) : `${money(NETWORK.pipeCostPerM)}/m`;
+      const factor = DIFFICULTIES[this.game.difficulty].cost;
+      const lineCost = res === 'power' ? money(this.game.price(NETWORK.poleCost)) : `$${+(NETWORK.pipeCostPerM * factor).toFixed(2)}/m`;
       opt(
         t(res === 'power' ? 'poles' : 'pipes'),
         this.utility[res] === 'line',
@@ -293,13 +317,16 @@ export class UI {
         const d = SERVICE_DEFS[k];
         if (d.resource !== res) continue;
         const prod = d.extender ? t('extender') : d.power ? `⚡ ${d.power} MW` : `💧 ${d.water} m³`;
-        opt(
+        const locked = !this.game.isUnlocked(k);
+        const need = MILESTONES[unlockMilestone(k)].population.toLocaleString();
+        const button = opt(
           t(k),
           this.utility[res] === k,
           () => (this.utility[res] = k),
-          `<span class="ico">${SERVICE_ICON[k]}</span>`,
-          `${money(d.cost)} · ${prod}`,
+          `<span class="ico">${locked ? '🔒' : SERVICE_ICON[k]}</span>`,
+          locked ? t('unlockAt', { n: need }) : `${money(this.game.price(d.cost))} · ${prod}`,
         );
+        button.disabled = locked;
       }
     } else if (this.category === 'bulldoze') {
       opt(t('toolBulldoze'), !this.removePipes, () => (this.removePipes = false), '<span class="ico">🚜</span>');
@@ -317,6 +344,11 @@ export class UI {
       this.panel = 'info';
       this.renderPanel();
     }
+  }
+
+  showNewGame(): void {
+    this.panel = 'newGame';
+    this.renderPanel();
   }
 
   togglePanel(p: 'budget' | 'settings'): void {
@@ -338,11 +370,25 @@ export class UI {
     if (this.panel === 'budget') this.renderBudget(p);
     else if (this.panel === 'settings') this.renderSettings(p);
     else if (this.panel === 'info') this.renderInfo(p);
+    else if (this.panel === 'newGame') this.renderNewGame(p);
     p.querySelector<HTMLElement>('[data-close]')?.addEventListener('click', () => this.closePanel());
   }
 
   private header(title: string): string {
     return `<h3><span>${title}</span><button data-close title="${t('close')}">×</button></h3>`;
+  }
+
+  private renderNewGame(p: HTMLElement): void {
+    p.innerHTML = `${this.header(t('newGame'))}
+      <div class="note">${t('chooseMode')}</div>
+      <div class="stack">${DIFFICULTY_KEYS.map((k) => {
+        const d = DIFFICULTIES[k];
+        const money0 = d.free ? '∞' : money(d.startMoney);
+        return `<button class="btn" data-mode="${k}"><b>${t(`mode_${k}`)}</b> · ${money0}<br><small>${t(`modeHint_${k}`)}</small></button>`;
+      }).join('')}</div>`;
+    p.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => {
+      b.onclick = () => this.act.newGame(b.dataset.mode as Difficulty);
+    });
   }
 
   private renderBudget(p: HTMLElement): void {
@@ -351,6 +397,7 @@ export class UI {
     const row = (k: string, v: number, cls = '') =>
       `<div class="row ${cls}"><span>${k}</span><b class="${v >= 0 ? 'pos' : 'neg'}">${money(v)}</b></div>`;
     p.innerHTML = `${this.header(t('budget'))}
+      <div class="note">${t('mode')}: ${t(`mode_${g.difficulty}`)}</div>
       <h4>${t('taxes')}</h4>
       ${(['R', 'C', 'I'] as const)
         .map(
@@ -367,7 +414,7 @@ export class UI {
       ${
         g.loan
           ? `<div class="note">${t('loanInfo', { amount: money(g.loan.remaining) })}</div><button class="btn" id="loan-repay">${t('repayLoan', { amount: money(g.loan.remaining) })}</button>`
-          : `<button class="btn primary" id="loan-take">${t('takeLoan', { amount: money(LOAN_AMOUNT) })}</button>`
+          : `<button class="btn primary" id="loan-take">${t('takeLoan', { amount: money(g.loanAmount) })}</button>`
       }`;
     p.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((inp) => {
       inp.oninput = () => {
@@ -416,7 +463,7 @@ export class UI {
     p.querySelector<HTMLElement>('#st-export')!.onclick = () => this.act.exportFile();
     p.querySelector<HTMLElement>('#st-import')!.onclick = () => this.act.importFile();
     p.querySelector<HTMLElement>('#st-new')!.onclick = () => {
-      if (confirm(t('confirmNew'))) this.act.newGame();
+      if (confirm(t('confirmNew'))) this.showNewGame();
     };
   }
 
@@ -437,7 +484,7 @@ export class UI {
       p.innerHTML = `${this.header(`${SERVICE_ICON[b.service!]} ${t(b.service!)}`)}
         <div class="row"><span>${t('status')}</span><b>${t('service')}</b></div>
         <div class="row"><span>${t('production')}</span><b>${output}</b></div>${terrain}
-        <div class="row"><span>${t('upkeep', { n: money(d.upkeep) })}</span></div>`;
+        <div class="row"><span>${t('upkeep', { n: money(this.game.price(d.upkeep)) })}</span></div>`;
       return;
     }
     const def = ZONE_DEFS[b.zone!][b.level - 1];

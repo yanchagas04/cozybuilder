@@ -13,7 +13,7 @@ Já funciona:
 - [x] Energia por postes e água por canos, com alcance e perda por distância; fontes variadas, extensores,
       mapas de vento e lençol freático, poluição
 - [x] Abandono por falta de serviço e recuperação
-- [x] Orçamento mensal, impostos por zona, empréstimo
+- [x] Orçamento mensal, impostos por zona, empréstimo, marcos de população, dificuldades e sandbox
 - [x] Salvar/carregar no navegador, exportar/importar JSON
 - [x] i18n: pt, en, es prontos; demais idiomas traduzidos sob demanda
 - [x] Testes (geometria, grafo, zonas, demanda, economia, utilidades, `Game`, balanceamento)
@@ -36,11 +36,18 @@ Especificação completa, com números e metas: [docs/fase-2.md](docs/fase-2.md)
 - [x] 2.1 Correções: lote só recebe prédio e prédio só sobe de nível com serviço disponível, com aviso ao jogador
 - [x] 2.2 Redes: postes, canos, subestação e elevatória; alcance e perda por distância; mapas de calor; save v2 com migração
 - [x] 2.3 Novas fontes (solar, gás, nuclear, poço, tratamento), mapas de vento e lençol freático, poluição
-- [ ] 2.4 Marcos de população que desbloqueiam construções, dão bônus e aumentam o empréstimo
-- [ ] 2.5 Dificuldade (fácil, normal, difícil) e sandbox
-- [ ] 2.6 Balanceamento final com o simulador
+- [x] 2.4 Marcos de população que desbloqueiam construções, dão bônus e aumentam o empréstimo
+- [x] 2.5 Dificuldade (fácil, normal, difícil) e sandbox
+- [x] 2.6 Balanceamento do ritmo com o simulador
 
 ### 3. Serviços urbanos
+
+Meta da fase: dar destino ao dinheiro que sobra no fim do jogo, investindo no bem-estar da população.
+Construção e manutenção desses itens devem pesar no orçamento de uma cidade grande; medir com `npm run balance`
+(na fase 2 o caixa final do modo Normal ficou em 63–92 meses de receita).
+
+Requisito: **todo serviço tem taxa de manutenção mensal** (bombeiros, polícia, saúde, educação, parques), alta o
+bastante para consumir boa parte da receita de uma cidade grande, não só o custo de construção.
 
 - [ ] Serviços com raio de cobertura: bombeiros, polícia, saúde, educação
 - [ ] Valor do terreno (a partir da poluição da fase 2)
@@ -74,3 +81,6 @@ Especificação completa, com números e metas: [docs/fase-2.md](docs/fase-2.md)
 - 2026-12-14: fase 2 definida (ver docs/fase-2.md): redes de um nível com extensores, perda + alcance por distância,
   fontes diferenciadas por poluição, desbloqueio e local, ritmo por marcos de população e dificuldade/sandbox.
   Serviços urbanos, parques e valor do terreno passam para a fase 3.
+- 2026-12-14: o dinheiro que sobra no fim do jogo não será contido com custos por habitante; será gasto em
+  bem-estar da população (fase 3). A meta de até 24 meses de receita acumulada passa para a fase 3.
+- 2026-12-14: os serviços da fase 3 terão taxa de manutenção mensal.

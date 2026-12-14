@@ -145,7 +145,7 @@ describe('capacidade para crescer', () => {
   });
 
   it('planGrowth só usa lotes em que a reserva é aceita', () => {
-    const spare = { power: new Map([[1, 0.6]]), water: new Map([[1, 0.6]]) };
+    const spare = { power: new Map([[1, 0.3]]), water: new Map([[1, 0.3]]) };
     const link = { comp: 1, dist: 0 };
     const cells = Array.from({ length: 20 }, (_, i) => ({
       key: String(i),
@@ -164,6 +164,16 @@ describe('capacidade para crescer', () => {
       () => 0.9,
       () => reserveSpare(spare, link, link, 0.3, 0.3),
     );
-    expect(spawns).toHaveLength(2);
+    // só há sobra para um prédio: os dias seguintes não acham lote com reserva
+    expect(spawns).toHaveLength(1);
+    expect(
+      planGrowth(
+        cells,
+        { R: 100, C: 0, I: 0 },
+        6,
+        () => 0.9,
+        () => reserveSpare(spare, link, link, 0.3, 0.3),
+      ),
+    ).toHaveLength(0);
   });
 });

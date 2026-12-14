@@ -493,3 +493,8 @@ select {
   background: var(--panel-strong);
   box-shadow: 0 0 0 2px var(--good);
 }
+
+.opt:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

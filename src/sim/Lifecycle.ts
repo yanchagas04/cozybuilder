@@ -14,7 +14,8 @@ export const LIFECYCLE = {
   /** idade mínima para subir de nível */
   upgradeMinAge: 40,
   upgradeMinOccupancy: 0.9,
-  upgradeChance: 0.015,
+  /** chance diária de subir para o nível 2 e para o nível 3 */
+  upgradeChance: [0.008, 0.0006],
   maxLevel: 3,
 };
 
@@ -67,7 +68,7 @@ export function tickZoneBuilding(b: Building, ctx: DayContext): LifecycleChange 
     b.age > LIFECYCLE.upgradeMinAge &&
     b.occupants >= def.capacity * LIFECYCLE.upgradeMinOccupancy &&
     ctx.residents >= LEVEL_POP[b.level];
-  if (canUpgrade && ctx.random() < LIFECYCLE.upgradeChance && ctx.reserveUpgrade(b)) {
+  if (canUpgrade && ctx.random() < LIFECYCLE.upgradeChance[b.level - 1] && ctx.reserveUpgrade(b)) {
     b.level++;
     return 'upgraded';
   }

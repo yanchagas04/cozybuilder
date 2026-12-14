@@ -37,7 +37,7 @@ export class PoleTool implements Tool {
 
   move(p: V2): void {
     this.ring.position.set(p.x, 0.6, p.z);
-    this.ctx.tooltip(`${t('poles')} · ${money(NETWORK.poleCost)}`);
+    this.ctx.tooltip(`${t('poles')} · ${money(this.ctx.game.price(NETWORK.poleCost))}`);
     if (!this.last) return;
     const step = NETWORK.power.spacing;
     let d = Math.hypot(p.x - this.last.x, p.z - this.last.z);

@@ -38,7 +38,7 @@ O CI (`.github/workflows/ci.yml`) roda os três em PRs para `main`.
 | `src/roads/` | `RoadGraph`: grafo de nós/segmentos com curvas Bézier quadráticas, snap, planejamento (`plan`) e aplicação (`commit`) de estradas, divisão em cruzamentos, componentes conectadas. `RoadRenderer`: malhas das estradas. |
 | `src/zoning/` | `ZoneGrid`: células de 8 m ao longo das estradas (até 4 de profundidade), reconstruídas quando a rede muda. `ZoneRenderer`: overlay das zonas. |
 | `src/buildings/` | `BuildingDefs`: números de balanceamento (capacidade, consumo, custos, redes). `BuildingFactory`: geometria procedural. `BuildingRenderer`: malhas, ícones, destaque e animação. |
-| `src/sim/` | Lógica sem Three.js: `Building` (estado), `Day` (um dia dos prédios), `Lifecycle` (ocupação, nível, abandono), `Growth` (prédios novos), `CityStats`, `Demand` (RCI), `Economy`, `Utilities` (quem é atendido), `Network` (postes, canos, distâncias), `TerrainMaps`, `Pollution`, `AutoNetwork` (rede acompanhando ruas). |
+| `src/sim/` | Lógica sem Three.js: `Building` (estado), `Day` (um dia dos prédios), `Lifecycle` (ocupação, nível, abandono), `Growth` (prédios novos), `CityStats`, `Demand` (RCI), `Economy`, `Utilities` (quem é atendido), `Network` (postes, canos, distâncias), `Milestones`, `Difficulty`, `TerrainMaps`, `Pollution`, `AutoNetwork` (rede acompanhando ruas). |
 | `src/tools/` | Ferramentas do jogador, implementando a interface `Tool` (`move/down/up/cancel/key`). |
 | `src/render/` | Cena, câmera, terreno, árvores, materiais/paleta, ícones, `GeoBuilder` (mescla de geometrias), `NetworkRenderer` (postes, fios, vista subterrânea), `OverlayRenderer` (mapas de calor). |
 | `src/math/` | `bezier.ts` (vetores 2D `{x, z}`, curvas, interseções), `random.ts` (`Rng` com semente) e `SpatialHash`. |
@@ -63,13 +63,15 @@ O CI (`.github/workflows/ci.yml`) roda os três em PRs para `main`.
 - **Simulação**: `Game.update(dt)` avança dias conforme a velocidade (`DAYS_PER_SEC`); cada dia roda
   `simDay()` (`simulateBuildings` → `planGrowth` → demanda → orçamento) e,
   a cada `DAYS_PER_MONTH` (30) dias, `endOfMonth()` aplica o saldo.
-- **Balanceamento**: números ficam em `BuildingDefs.ts`, `Economy.ts`, `Demand.ts`, `LIFECYCLE`, `GROWTH` e `ROAD_TYPES`.
+- **Balanceamento**: números ficam em `BuildingDefs.ts`, `Economy.ts`, `Demand.ts`, `Milestones.ts`, `Difficulty.ts`, `LIFECYCLE`, `GROWTH` e `ROAD_TYPES`.
   Não espalhe constantes mágicas novas por `Game.ts`; centralize-as nesses arquivos.
 - **Textos**: toda string visível ao jogador passa por `t('chave')`. Ao criar uma chave, adicione-a em
   **`en.json`, `pt.json` e `es.json`** (o `en` é a fonte da tradução automática e o fallback).
   No HTML use `data-i18n` / `data-i18n-title` e `applyDom()`.
 - **Mensagens ao jogador**: `game.toast(chave, params, 'info' | 'error')`.
-- **Dinheiro**: gaste com `game.spend(custo)`, que já recusa e avisa quando falta dinheiro.
+- **Dinheiro**: preços base passam por `game.price(base)` (dificuldade); gaste com `game.spend(preço)`, que já
+  recusa e avisa quando falta. Use `game.canAfford`, nunca `game.money >= x` (sandbox).
+- **Construção nova**: precisa estar no `unlocks` de um marco em `src/sim/Milestones.ts`.
 - **Novas ferramentas**: implemente `Tool` em `src/tools/`, registre o callback em `main.ts` (objeto passado
   ao `UI`) e o botão em `UI.ts`.
 - **Save**: qualquer campo novo de estado persistente entra em `SaveData`, `serialize()` e `load()`.
@@ -81,7 +83,8 @@ O CI (`.github/workflows/ci.yml`) roda os três em PRs para `main`.
 ## Testes
 
 - Não há testes de renderização; valide mudanças visuais rodando `npm run dev`.
-- Testes do `Game` usam `new Game(new THREE.Scene(), semente)` e `game.simDay()`.
+- Testes do `Game` usam `new Game(new THREE.Scene(), semente)` e `game.simDay()`. Para repetir uma partida nova,
+  passe a semente a `game.reset(modo, semente)`.
   `src/render/Icons` precisa de mock (desenha em `<canvas>`); veja `tests/game.test.ts`.
 - Compare saves depois de passar por JSON (há diferenças como `-0` e `0`).
 - Mudou números de balanceamento? Rode `npm run balance` antes e depois e registre em `docs/fase-2.md`.

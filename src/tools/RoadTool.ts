@@ -72,13 +72,14 @@ export class RoadTool implements Tool {
     }
     const plan = g.graph.plan(this.start, this.ctrl, s, this.type, g.serviceBlocked);
     if (plan.length < 0.5) return;
-    const valid = plan.valid && g.money >= plan.cost;
+    const cost = g.price(plan.cost);
+    const valid = plan.valid && g.canAfford(cost);
     this.ghost = new THREE.Mesh(buildRoadGeometry(plan.curve, this.type, 0, 0), valid ? MAT.ghostOk : MAT.ghostBad);
     this.ghost.position.y = 0.08;
     this.ghost.renderOrder = 4;
     this.ctx.scene.add(this.ghost);
-    const info = `${money(plan.cost)} · ${Math.round(plan.length)} m`;
-    const reason = !plan.valid ? t(plan.reason!) : g.money < plan.cost ? t('noMoney') : '';
+    const info = `${money(cost)} · ${Math.round(plan.length)} m`;
+    const reason = !plan.valid ? t(plan.reason!) : !g.canAfford(cost) ? t('noMoney') : '';
     this.ctx.tooltip(reason ? `${reason}\n${info}` : info, !valid);
   }
 

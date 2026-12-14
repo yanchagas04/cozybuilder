@@ -70,7 +70,7 @@ export class ServiceTool implements Tool {
     this.ghost.traverse((o) => {
       if (o instanceof THREE.Mesh) o.material = mat;
     });
-    let info = `${t(this.service)} · ${money(d.cost)}`;
+    let info = `${t(this.service)} · ${money(g.price(d.cost))}`;
     if (d.terrain) {
       const { power, water, factor } = g.productionOf(this.service, this.pos.x, this.pos.z);
       const output = d.power ? `⚡ ${power.toFixed(1)} MW` : `💧 ${water.toFixed(1)} m³`;
