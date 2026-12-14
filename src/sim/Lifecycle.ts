@@ -24,6 +24,8 @@ export interface DayContext {
   /** população da cidade no início do dia */
   residents: number;
   random: () => number;
+  /** reserva a energia/água a mais do próximo nível; `false` se a rede não aguenta */
+  reserveUpgrade: (b: Building) => boolean;
 }
 
 /** Avança um dia de um prédio de zona. Espera `powered`/`watered` já atualizados. Altera `b`. */
@@ -62,7 +64,7 @@ export function tickZoneBuilding(b: Building, ctx: DayContext): LifecycleChange 
     b.age > LIFECYCLE.upgradeMinAge &&
     b.occupants >= def.capacity * LIFECYCLE.upgradeMinOccupancy &&
     ctx.residents >= LEVEL_POP[b.level];
-  if (canUpgrade && ctx.random() < LIFECYCLE.upgradeChance) {
+  if (canUpgrade && ctx.random() < LIFECYCLE.upgradeChance && ctx.reserveUpgrade(b)) {
     b.level++;
     return 'upgraded';
   }

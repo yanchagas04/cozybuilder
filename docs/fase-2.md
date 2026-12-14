@@ -1,0 +1,211 @@
+# Fase 2: redes, fontes e economia
+
+Especificação da fase 2. As decisões de design marcadas como **Decidido** foram tomadas com o dono do projeto
+em 2026-12-14. Os números são **proposta inicial**: serão ajustados com o simulador de balanceamento (etapa 2.0)
+e qualquer mudança neles vai para o registro no fim deste arquivo.
+
+## Por que mudar: o que a simulação mostrou
+
+Medição da v0.1.0 com 4 anos de jogo simulado (4 ruas de 500 m, ~2.100 lotes zoneados):
+
+| Cenário | Mês 6 | Mês 12 | Mês 48 |
+| --- | --- | --- | --- |
+| $60 mil iniciais, 2 eólicas + 2 caixas d'água | 135 hab., +$216/mês | 135 hab., +$221/mês | 135 hab., +$251/mês |
+| Dinheiro sem limite, 2 usinas a carvão + 2 bombeamentos | 1.894 hab., +$9.039/mês | 2.185 hab., +$10.245/mês | 2.255 hab., +$10.595/mês |
+
+Problemas encontrados:
+
+1. **Prédios nascem sem energia e água.** O crescimento só olha a demanda. Com pouca produção, ~100 prédios ficam
+   sem serviço, são abandonados e substituídos sem parar; a população trava.
+2. **Subir de nível não confere a capacidade.** O consumo quase triplica no nível 2 e o prédio perde o serviço.
+   No cenário com usinas, os prédios de nível 2 caíram de 75 para 1.
+3. **Economia sem meio-termo.** No começo o saldo é quase zero; com a cidade grande, passa de +$10 mil/mês sem ter
+   em que gastar. Uma usina a carvão ($9.000) se paga em menos de um mês.
+4. **Distância não importa.** Qualquer prédio ligado por rua a uma fonte recebe energia e água.
+
+## Decisões
+
+| Tema | Decidido |
+| --- | --- |
+| Redes | **Um nível + extensor.** Postes (energia) e canos (água) colocados pelo jogador; subestação e estação elevatória renovam o alcance. |
+| Distância | **Perda + alcance.** Entregar longe consome mais produção, existe um alcance máximo por fonte/extensor e, quando falta produção, os prédios mais distantes ficam sem primeiro. |
+| Fontes | **Poluição, desbloqueio por população e restrições de local.** |
+| Ritmo | **Marcos de população** e **dificuldade + sandbox**. |
+| Não escolhido | Custos que crescem com a cidade. O excesso de dinheiro no fim do jogo será tratado só pelos números (ver Riscos). |
+
+## Etapas
+
+Cada etapa termina com lint, tipos e testes passando e deixa o jogo jogável. A ordem importa: 2.0 vem primeiro
+porque mede todas as outras.
+
+### 2.0 Simulador de balanceamento
+
+**Feito.** `npm run balance` roda três cidades (pequena, média, grande) com um jogador automático que amplia energia
+e água quando o consumo passa de 80% da produção (`tests/support/balance.ts`). O relatório mostra em que mês cada
+meta é atingida. `tests/balance.test.ts` roda no CI como guarda: 2 anos sem falir, sem abandono e sem consumo acima
+da produção. As metas viram asserções na etapa 2.6. Cenários por dificuldade entram com a 2.5.
+
+### 2.1 Correções na simulação
+
+**Feito** (confirmado em 2026-12-14).
+
+- Um lote só recebe prédio se a rede tiver energia e água sobrando para o nível 1.
+- Um prédio só sobe de nível se houver sobra para o consumo a mais do nível seguinte.
+- Enquanto a rede estiver em déficit, nada novo nasce nela.
+- O jogador recebe um aviso (no máximo um por mês) quando há lotes parados por falta de energia ou água.
+
+Ritmo medido depois das correções, ainda com os números antigos (mês em que a população é atingida):
+
+| Cidade | 500 | 2.000 | 5.000 | 15.000 | Dinheiro no mês 120 |
+| --- | --- | --- | --- | --- | --- |
+| Meta | 6–12 | 24–36 | 48–72 | 120–180 | — |
+| Pequena | 5 | 8 | 12 | não atinge | $6 milhões |
+| Média | 5 | 8 | 12 | 22 | $14 milhões |
+| Grande | 9 | 19 | 23 | 34 | $23 milhões |
+
+Ou seja: o jogo está de 3 a 5 vezes mais rápido que a meta, e o dinheiro sobra sem limite.
+
+### 2.2 Redes de energia e água
+
+Modelo (em `src/sim/` / `src/networks/`, sem Three.js):
+
+- **Energia.** Postes são nós; dois postes se ligam se estiverem a até **40 m**. Um prédio está conectado se houver
+  poste a até **20 m** do lote. Uma fonte se liga ao poste a até 40 m da sua área.
+- **Água.** Canos são segmentos retos desenhados pelo jogador, com junções nos encontros. Um prédio está conectado
+  se um cano passa a até **16 m** do lote. Uma fonte se liga ao cano que toca sua área.
+- **Distância** = caminho mais curto pela rede (Dijkstra a partir das fontes e extensores), recalculada só quando a
+  rede muda (contador de versão, como `graph.version`).
+- **Alcance**: 600 m (energia) e 500 m (água) a partir da fonte ou do extensor mais próximo. Fora do alcance = sem serviço.
+- **Perda**: cada unidade entregue a `d` metros consome `1 + 0,05 × d / 100` da produção (+5% a cada 100 m; no limite do alcance, +30%).
+- **Distribuição**: por componente conectada da rede, os prédios são atendidos do mais próximo para o mais distante
+  até acabar a produção. Substitui a ordem por id usada hoje em `allocateUtilities`.
+- **Extensores**: subestação (energia) e estação elevatória (água) zeram a distância para alcance e perda a partir
+  delas. Não produzem nada; custam construção e manutenção.
+- As **ruas deixam de levar** energia e água.
+
+Ferramentas e interface:
+
+- Ferramenta **Postes**: clicar e arrastar coloca postes a cada ≤40 m, com encaixe nos postes existentes.
+- Ferramenta **Canos**: desenhar segmentos retos com encaixe em pontas e no meio de canos; com ela ativa, a câmera
+  mostra a **vista subterrânea** (chão translúcido, canos visíveis).
+- Dica sobre o prédio: "fora do alcance da rede", "sem conexão", "produção insuficiente".
+- **Mapas de calor** de energia e água com a eficiência por lote (cobre o item de overlays da fase 2).
+- Demolição de postes, canos e extensores.
+
+Save: **v2**. Migração de saves v1: gerar automaticamente postes e canos ao longo das ruas que hoje levam serviço
+(componentes com alguma fonte), sem cobrar, para a cidade não apagar ao carregar.
+
+### 2.3 Novas fontes e restrições de local
+
+Mapas do terreno, gerados a partir da semente da partida e mostrados como mapas de calor:
+
+- **Vento** (0,5 a 1,0): ruído suave, mais forte perto das bordas do mapa. Multiplica a produção da eólica.
+- **Lençol freático** (0 a 1,0): manchas. Multiplica a produção de poços e da estação de bombeamento;
+  abaixo de 0,3 eles não podem ser construídos.
+
+Poluição:
+
+- Grade de 16 m. Cada fonte poluidora espalha poluição até seu raio, caindo com a distância. A indústria também
+  polui um pouco (raio pequeno).
+- Efeitos: reduz a demanda residencial local; lote residencial poluído não passa do nível 1 (alta) ou 2 (média);
+  prédio residencial muito poluído perde moradores.
+- Mapa de calor de poluição.
+
+**Energia** (proposta inicial)
+
+| Fonte | Custo | Manut./mês | Produção | Custo por MW | Local | Poluição | Desbloqueio |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Eólica | $2.000 | $40 | 8 MW × vento | $250–500 | Vento | — | Início |
+| Solar | $9.000 | $90 | 20 MW | $450 | — | — | 500 hab. |
+| Carvão | $22.000 | $700 | 100 MW | $220 | — | Alta, raio 150 m | 2.000 hab. |
+| Gás | $45.000 | $1.200 | 180 MW | $250 | — | Média, raio 90 m | 5.000 hab. |
+| Nuclear | $250.000 | $5.000 | 1.000 MW | $250 | Longe de lotes R (≥120 m) | — | 15.000 hab. |
+
+**Água** (proposta inicial)
+
+| Fonte | Custo | Manut./mês | Produção | Custo por m³ | Local | Poluição | Desbloqueio |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Caixa d'água | $1.500 | $30 | 6 m³ | $250 | — | — | Início |
+| Poço | $4.000 | $60 | 25 m³ × lençol | $160–530 | Lençol ≥ 0,3 | — | 500 hab. |
+| Bombeamento | $20.000 | $500 | 90 m³ × lençol | $220–740 | Lençol ≥ 0,3 | — | 2.000 hab. |
+| Tratamento | $60.000 | $1.400 | 300 m³ | $200 | — | Baixa, raio 60 m | 5.000 hab. |
+
+**Rede** (proposta inicial)
+
+| Item | Custo | Manut./mês | Desbloqueio |
+| --- | --- | --- | --- |
+| Poste | $30 | $0,50 | Início |
+| Cano | $3 por m | $0,03 por m | Início |
+| Subestação | $3.000 | $60 | 500 hab. |
+| Estação elevatória | $2.500 | $50 | 500 hab. |
+
+Lógica dos números: hoje cada MW consumido rende cerca de $55/mês em impostos (média de R/C/I a 10%). A proposta
+mira manutenção de ~10–15% dessa receita e retorno do investimento em 10–20 meses de jogo; fontes grandes têm
+custo por MW parecido ou menor, mas exigem muito capital de uma vez, poluem ou dependem do local.
+
+### 2.4 Marcos de população
+
+| Marco | Bônus | Empréstimo máximo | Libera |
+| --- | --- | --- | --- |
+| Início | — | $30.000 | Ruas, avenidas, R/C/I, eólica, caixa d'água, postes, canos |
+| 500 hab. (Vila) | $10.000 | $50.000 | Solar, poço, subestação, elevatória |
+| 2.000 hab. (Cidade pequena) | $25.000 | $100.000 | Carvão, bombeamento |
+| 5.000 hab. (Cidade) | $50.000 | $200.000 | Gás, tratamento |
+| 15.000 hab. (Metrópole) | $100.000 | $400.000 | Nuclear |
+
+- O nível 3 dos prédios continua ligado à população (`LEVEL_POP`), alinhado aos marcos.
+- Itens bloqueados aparecem no menu com cadeado e a população necessária.
+- Aviso ao atingir um marco, com o que foi liberado. Os marcos atingidos vão no save.
+- Um marco nunca é perdido, mesmo se a população cair.
+
+### 2.5 Dificuldade e sandbox
+
+Escolhida ao iniciar uma partida nova; fica no save e aparece no painel de orçamento.
+
+| Modo | Dinheiro inicial | Receita | Construção e manutenção | Marcos |
+| --- | --- | --- | --- | --- |
+| Fácil | $100.000 | ×1,25 | ×0,8 | Normais |
+| Normal | $60.000 | ×1 | ×1 | Normais |
+| Difícil | $40.000 | ×0,8 | ×1,25 | Normais |
+| Sandbox | Infinito | ×1 | ×1 | Tudo liberado |
+
+Saves v1 carregam como Normal.
+
+### 2.6 Balanceamento final
+
+- Rodar `npm run balance` em todos os modos e ajustar os números até cumprir as metas abaixo.
+- Registrar antes/depois neste arquivo.
+
+## Economia: metas de ritmo (modo Normal)
+
+Em tempo de jogo; na velocidade 1 um mês dura 30 s e um ano, 6 min. Na velocidade 3, um ano dura 1 min.
+
+| Meta | Tempo de jogo |
+| --- | --- |
+| 500 hab. | 6 a 12 meses |
+| 2.000 hab. | 2 a 3 anos |
+| 5.000 hab. | 4 a 6 anos |
+| 15.000 hab. | 10 a 15 anos |
+
+Regras que o simulador verifica:
+
+- Nenhum cenário de referência fica mais de 12 meses seguidos sem dinheiro para a próxima construção útil.
+- Com imposto em 10%, o saldo mensal é positivo depois do 3º mês em uma cidade com serviço suficiente.
+- O dinheiro acumulado não passa de ~24 meses de receita no cenário grande (limite contra o excesso no fim do jogo).
+
+## Riscos e pontos em aberto
+
+- **Excesso de dinheiro no fim do jogo.** Sem custos que cresçam com a cidade, só os números (manutenção e marcos
+  caros) seguram isso. Se a meta de 24 meses de receita falhar no simulador, voltamos a discutir.
+- **Trabalho manual da rede.** Colocar postes em toda rua pode cansar. A ferramenta arrasta e coloca vários de uma vez;
+  se não bastar, avaliar um atalho "acompanhar a rua".
+- **Desempenho.** Dijkstra e mapas de calor recalculam só quando a rede muda; poluição é recalculada quando fontes
+  mudam ou uma vez por mês.
+- **Saves antigos.** A migração para v2 precisa de teste com um save real da v0.1.0.
+- **Itens da fase 2 original** (serviços com raio, parques, valor do terreno completo) ficam para a fase 3; a poluição
+  desta fase é a base do valor do terreno.
+
+## Registro de mudanças nos números
+
+- 2026-12-14: proposta inicial.
+- 2026-12-14: etapas 2.0 e 2.1 concluídas; números de balanceamento ainda não mudaram.

@@ -70,6 +70,7 @@
   "sharpAngle": "Angle too sharp",
   "blocked": "Blocked by a building or road",
   "noMoney": "Not enough money",
+  "needUtilities": "Lots are waiting: not enough power or water for new buildings.",
   "outOfBounds": "Outside the map",
   "needRoad": "Must be close to a road",
   "hintNone": "Pick a tool below. Click a building to inspect it.",

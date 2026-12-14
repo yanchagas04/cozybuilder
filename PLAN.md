@@ -15,7 +15,7 @@ Já funciona:
 - [x] Orçamento mensal, impostos por zona, empréstimo
 - [x] Salvar/carregar no navegador, exportar/importar JSON
 - [x] i18n: pt, en, es prontos; demais idiomas traduzidos sob demanda
-- [x] 20 testes (geometria, grafo, zonas, demanda, economia, utilidades, `Game`)
+- [x] Testes (geometria, grafo, zonas, demanda, economia, utilidades, `Game`, balanceamento)
 
 ## Próximos passos
 
@@ -27,15 +27,25 @@ Já funciona:
 - [x] `src/core/Game.ts` dividido: ciclo de vida e dia dos prédios em `src/sim/`, visual em `BuildingRenderer`
 - [x] Testes do `Game` sem renderização: crescimento, abandono, fim de mês, ida e volta do save
 
-### 2. Jogabilidade
+### 2. Redes, fontes e economia
+
+Especificação completa, com números e metas: [docs/fase-2.md](docs/fase-2.md).
+
+- [x] 2.0 Simulador de balanceamento (`npm run balance`) e guarda de regressão do ritmo
+- [x] 2.1 Correções: lote só recebe prédio e prédio só sobe de nível com serviço disponível, com aviso ao jogador
+- [ ] 2.2 Redes: postes, canos, subestação e elevatória; alcance e perda por distância; mapas de calor; save v2 com migração
+- [ ] 2.3 Novas fontes (solar, gás, nuclear, poço, tratamento), mapas de vento e lençol freático, poluição
+- [ ] 2.4 Marcos de população que desbloqueiam construções, dão bônus e aumentam o empréstimo
+- [ ] 2.5 Dificuldade (fácil, normal, difícil) e sandbox
+- [ ] 2.6 Balanceamento final com o simulador
+
+### 3. Serviços urbanos
 
 - [ ] Serviços com raio de cobertura: bombeiros, polícia, saúde, educação
-- [ ] Valor do terreno e poluição (indústria e usina a carvão reduzem o valor residencial ao redor)
+- [ ] Valor do terreno (a partir da poluição da fase 2)
 - [ ] Parques e praças como serviço que aumenta a demanda residencial próxima
-- [ ] Marcos de população que desbloqueiam prédios e serviços
-- [ ] Painéis de visualização (overlays) de energia, água, valor do terreno e poluição
 
-### 3. Visual e experiência
+### 4. Visual e experiência
 
 - [ ] Tráfego simples (carros decorativos percorrendo os segmentos)
 - [ ] Ciclo dia/noite com luzes nas janelas
@@ -43,7 +53,7 @@ Já funciona:
 - [ ] Tutorial curto na primeira partida
 - [ ] Salvamento automático periódico
 
-### 4. Distribuição
+### 5. Distribuição
 
 - [ ] Publicar o build estático (GitHub Pages ou similar)
 - [ ] Revisar e versionar traduções geradas para fr, de e it
@@ -56,7 +66,10 @@ Já funciona:
 
 ## Registro de decisões
 
-- 2026-12-11: criados AGENTS.md e PLAN.md. O `CLAUDE.md` só importa o AGENTS.md para não duplicar conteúdo.
+- 2026-12-11: criados AGENTS.md e PLAN.md. O `CLAUDE.md` só importa os dois, para não duplicar conteúdo.
 - 2026-12-11: Biome em vez de ESLint + Prettier (uma dependência só, não depende da API do TypeScript).
 - 2026-12-11: o save ganhou `rng` e `abandonedDays` como campos opcionais, mantendo `v: 1`;
   antes, o prazo de abandono zerava ao carregar.
+- 2026-12-14: fase 2 definida (ver docs/fase-2.md): redes de um nível com extensores, perda + alcance por distância,
+  fontes diferenciadas por poluição, desbloqueio e local, ritmo por marcos de população e dificuldade/sandbox.
+  Serviços urbanos, parques e valor do terreno passam para a fase 3.

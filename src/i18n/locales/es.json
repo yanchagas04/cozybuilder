@@ -70,6 +70,7 @@
   "sharpAngle": "Ángulo demasiado cerrado",
   "blocked": "Bloqueado por un edificio o carretera",
   "noMoney": "Dinero insuficiente",
+  "needUtilities": "Parcelas en espera: falta energía o agua para nuevos edificios.",
   "outOfBounds": "Fuera del mapa",
   "needRoad": "Debe estar cerca de una carretera",
   "hintNone": "Elige una herramienta abajo. Haz clic en un edificio para ver detalles.",

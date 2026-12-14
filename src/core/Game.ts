@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { SERVICE_DEFS, type ServiceKey, type ZoneKind } from '../buildings/BuildingDefs';
+import { SERVICE_DEFS, type ServiceKey, ZONE_DEFS, type ZoneKind } from '../buildings/BuildingDefs';
 import { VARIANTS } from '../buildings/BuildingFactory';
 import { BuildingRenderer } from '../buildings/BuildingRenderer';
 import { type V2, pointInRect, sampleCurve } from '../math/bezier';
@@ -13,6 +13,7 @@ import { simulateBuildings } from '../sim/Day';
 import { type DemandValues, type Taxes, smoothDemand, targetDemand } from '../sim/Demand';
 import { type Budget, DAYS_PER_MONTH, LOAN_AMOUNT, type Loan, monthlyBudget, newLoan, START_MONEY } from '../sim/Economy';
 import { planGrowth } from '../sim/Growth';
+import { reserveSpare } from '../sim/Utilities';
 import { type Cell, type CellMemo, type Zone, ZoneGrid } from '../zoning/ZoneGrid';
 import { ZoneRenderer } from '../zoning/ZoneRenderer';
 import { EventBus } from './EventBus';
@@ -98,6 +99,8 @@ export class Game {
   private rng: Rng;
   private nodeComp = new Map<number, number>();
   private compVersion = -1;
+  /** dia do último aviso de que faltam energia/água para crescer */
+  private warnedDay = -Infinity;
   private acc = 0;
 
   constructor(
@@ -353,7 +356,7 @@ export class Game {
     this.ensureComponents();
 
     const buildings = [...this.buildings.values()];
-    const { utilities, changes } = simulateBuildings(buildings, this.rng.next);
+    const { utilities, changes, spare } = simulateBuildings(buildings, this.rng.next);
     Object.assign(this.stats, utilities);
     for (const { building, change } of changes) {
       if (change === 'expired') this.removeBuilding(building.id, false);
@@ -361,8 +364,20 @@ export class Game {
     }
     for (const b of buildings) if (b.kind === 'zone') this.buildingView.updateIcon(b);
 
-    for (const s of planGrowth(this.zones.cells.values(), this.demand, VARIANTS, this.rng.next))
-      this.spawnZoneBuilding(s.cell, s.zone, s.variant);
+    let blocked = false;
+    const reserve = (cell: Cell, zone: ZoneKind): boolean => {
+      const seg = this.graph.segs.get(cell.segId);
+      const { power, water } = ZONE_DEFS[zone][0];
+      const ok = reserveSpare(spare, seg ? (this.nodeComp.get(seg.a) ?? null) : null, power, water);
+      blocked ||= !ok;
+      return ok;
+    };
+    const spawns = planGrowth(this.zones.cells.values(), this.demand, VARIANTS, this.rng.next, reserve);
+    for (const s of spawns) this.spawnZoneBuilding(s.cell, s.zone, s.variant);
+    if (blocked && !spawns.length && this.day - this.warnedDay >= DAYS_PER_MONTH) {
+      this.warnedDay = this.day;
+      this.toast('needUtilities', undefined, 'error');
+    }
     this.computeStats();
     this.demand = smoothDemand(this.demand, targetDemand(this.stats, this.taxes));
     this.budget = this.computeBudget();
@@ -454,6 +469,7 @@ export class Game {
     this.graph = new RoadGraph();
     this.zones = new ZoneGrid();
     this.trees.restoreAll();
+    this.warnedDay = -Infinity;
   }
 
   load(s: SaveData): void {

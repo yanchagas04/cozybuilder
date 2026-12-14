@@ -4,7 +4,8 @@ import { RoadGraph } from '../src/roads/RoadGraph';
 import { ZoneGrid, CELL } from '../src/zoning/ZoneGrid';
 import { targetDemand } from '../src/sim/Demand';
 import { monthlyBudget } from '../src/sim/Economy';
-import { allocateUtilities } from '../src/sim/Utilities';
+import { planGrowth } from '../src/sim/Growth';
+import { allocateUtilities, reserveSpare } from '../src/sim/Utilities';
 
 const free = (x: number, z: number) => ({ kind: 'free' as const, p: { x, z } });
 
@@ -122,5 +123,37 @@ describe('simulation', () => {
     expect(r.served.get(1)).toEqual({ powered: true, watered: true });
     expect(r.served.get(2)).toEqual({ powered: false, watered: true });
     expect(r.served.get(3)).toEqual({ powered: false, watered: false });
+  });
+});
+
+describe('capacidade para crescer', () => {
+  const consumer = (id: number) => ({ id, comp: 1, power: 2, water: 1 });
+
+  it('a sobra desconta o que falta aos consumidores sem serviço', () => {
+    const r = allocateUtilities([consumer(1), consumer(2)], [{ comp: 1, power: 3, water: 10 }]);
+    expect(r.spare.get(1)).toEqual({ power: -1, water: 8 });
+    expect(reserveSpare(r.spare, 1, 0, 1)).toBe(false);
+  });
+
+  it('planGrowth só usa lotes em que a reserva é aceita', () => {
+    const spare = new Map([[1, { power: 0.6, water: 0.6 }]]);
+    const cells = Array.from({ length: 20 }, (_, i) => ({
+      key: String(i),
+      segId: 1,
+      x: i,
+      z: 0,
+      rot: 0,
+      depth: 0,
+      zone: 'R' as const,
+      buildingId: null,
+    }));
+    const spawns = planGrowth(
+      cells,
+      { R: 100, C: 0, I: 0 },
+      6,
+      () => 0.9,
+      () => reserveSpare(spare, 1, 0.3, 0.3),
+    );
+    expect(spawns).toHaveLength(2);
   });
 });

@@ -71,9 +71,31 @@ describe('game', () => {
     expect(g.stats.residents).toBeGreaterThan(0);
   });
 
-  it('abandona e depois demole prédios sem serviço', () => {
-    const g = run(city(1, false), 1);
+  it('não cria prédios sem energia e água, e avisa uma vez por mês', () => {
+    const g = city(1, false);
+    const toasts: string[] = [];
+    g.events.on('toast', (t) => toasts.push(t.key));
+    run(g, 60);
+    expect(zoned(g)).toHaveLength(0);
+    expect(toasts).toEqual(['needUtilities', 'needUtilities']);
+  });
+
+  it('não deixa o consumo passar da produção ao crescer e subir de nível', () => {
+    const g = city(1);
+    for (let day = 0; day < 1000; day++) {
+      g.simDay();
+      g.simDay();
+      expect(g.stats.powerUse).toBeLessThanOrEqual(g.stats.powerProd + 1e-6);
+      expect(g.stats.waterUse).toBeLessThanOrEqual(g.stats.waterProd + 1e-6);
+    }
+    expect(zoned(g).length).toBeGreaterThan(10);
+    expect(zoned(g).filter((b) => b.abandoned)).toHaveLength(0);
+  });
+
+  it('abandona e depois demole prédios que perdem o serviço', () => {
+    const g = run(city(1), 30);
     const first = zoned(g)[0];
+    for (const b of [...g.buildings.values()]) if (b.kind === 'service') g.bulldozeBuilding(b.id);
     run(g, LIFECYCLE.abandonAfterDays + 1);
     expect(first.abandoned).toBe(true);
     expect(first.occupants).toBe(0);
@@ -99,7 +121,9 @@ describe('game', () => {
   });
 
   it('preserva o tempo de abandono no save', () => {
-    const g = run(city(1, false), LIFECYCLE.abandonAfterDays + 20);
+    const g = run(city(1), 30);
+    for (const b of [...g.buildings.values()]) if (b.kind === 'service') g.bulldozeBuilding(b.id);
+    run(g, LIFECYCLE.abandonAfterDays + 20);
     const loaded = new Game(new THREE.Scene(), 999);
     loaded.load(roundTrip(g));
     expect(zoned(loaded).map((b) => b.abandonedDays)).toEqual(zoned(g).map((b) => b.abandonedDays));

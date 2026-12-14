@@ -11,7 +11,8 @@
     "translate": "node scripts/translate.ts",
     "lint": "biome ci",
     "format": "biome check --write",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "balance": "vitest run tests/balance.report.test.ts --mode balance --disable-console-intercept"
   },
   "dependencies": {
     "three": "^0.187.0"

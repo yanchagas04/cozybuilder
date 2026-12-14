@@ -15,16 +15,35 @@ export interface Producer {
   water: number;
 }
 
+export interface Spare {
+  power: number;
+  water: number;
+}
+
 export interface UtilityResult {
   served: Map<number, { powered: boolean; watered: boolean }>;
+  /**
+   * Produção que sobra em cada componente depois de atender os consumidores, descontando o que falta aos que
+   * ficaram sem serviço (negativo = déficit). Quem quer crescer deve reservar daqui.
+   */
+  spare: Map<number, Spare>;
   powerProd: number;
   powerUse: number;
   waterProd: number;
   waterUse: number;
 }
 
+/** Reserva produção que sobra na componente. Recusa (sem reservar nada) se não houver para os dois recursos. */
+export function reserveSpare(spare: Map<number, Spare>, comp: number | null, power: number, water: number): boolean {
+  const s = comp === null ? undefined : spare.get(comp);
+  if (!s || s.power < power - 1e-9 || s.water < water - 1e-9) return false;
+  s.power -= power;
+  s.water -= water;
+  return true;
+}
+
 export function allocateUtilities(consumers: Consumer[], producers: Producer[]): UtilityResult {
-  const left = new Map<number, { power: number; water: number }>();
+  const left = new Map<number, Spare>();
   let powerProd = 0;
   let waterProd = 0;
   for (const p of producers) {
@@ -56,6 +75,10 @@ export function allocateUtilities(consumers: Consumer[], producers: Producer[]):
       }
     }
     served.set(c.id, { powered, watered });
+    if (l) {
+      if (!powered) l.power -= c.power;
+      if (!watered) l.water -= c.water;
+    }
   }
-  return { served, powerProd, powerUse, waterProd, waterUse };
+  return { served, spare: left, powerProd, powerUse, waterProd, waterUse };
 }

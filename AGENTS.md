@@ -15,6 +15,7 @@ arquivo JSON exportado.
 npm install
 npm run dev        # servidor Vite em http://localhost:5173
 npm test           # vitest (tests/)
+npm run balance    # relatório de ritmo do jogo com um jogador automático (docs/fase-2.md)
 npm run lint       # Biome: lint + formatação, só verifica (é o que o CI roda)
 npm run format     # Biome: corrige formatação e lint seguro
 npm run typecheck  # tsc (noEmit) em src/ e tests/; também roda dentro de `npm run build`
@@ -43,7 +44,7 @@ O CI (`.github/workflows/ci.yml`) roda os três em PRs para `main`.
 | `src/math/` | `bezier.ts` (vetores 2D `{x, z}`, curvas, interseções), `random.ts` (`Rng` com semente) e `SpatialHash`. |
 | `src/i18n/` | `t(key, params)`, troca de idioma, tradução automática com cache. Locales em `src/i18n/locales/*.json`. |
 | `src/ui/` | HUD, barra de ferramentas, painéis, tooltips (`UI.ts`) e `styles.css`. |
-| `tests/` | `core.test.ts`: geometria, grafo, zonas e funções de simulação. `game.test.ts`: o `Game` inteiro, sem renderização. |
+| `tests/` | `core.test.ts`: geometria, grafo, zonas e funções de simulação. `game.test.ts`: o `Game` inteiro, sem renderização. `balance.test.ts`: guarda do ritmo, com o simulador de `tests/support/balance.ts`. |
 | `scripts/translate.ts` | Gera arquivos de idioma revisáveis a partir do `en.json`. |
 
 ## Conceitos e convenções
@@ -82,6 +83,7 @@ O CI (`.github/workflows/ci.yml`) roda os três em PRs para `main`.
 - Testes do `Game` usam `new Game(new THREE.Scene(), semente)` e `game.simDay()`.
   `src/render/Icons` precisa de mock (desenha em `<canvas>`); veja `tests/game.test.ts`.
 - Compare saves depois de passar por JSON (há diferenças como `-0` e `0`).
+- Mudou números de balanceamento? Rode `npm run balance` antes e depois e registre em `docs/fase-2.md`.
 
 ## Cuidados
 
