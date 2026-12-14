@@ -33,14 +33,14 @@ O CI (`.github/workflows/ci.yml`) roda os três em PRs para `main`.
 | --- | --- |
 | `src/main.ts` | Ponto de entrada: cria cena, `Game`, câmera, UI; converte mouse em ponto no chão e despacha para a ferramenta ativa; atalhos de teclado; loop de render. |
 | `src/core/Game.ts` | Estado do jogo e orquestração: estradas, zonas, prédios, dinheiro, empréstimo, `simDay()`, `serialize()`/`load()`. É o arquivo central. |
-| `src/core/SaveSystem.ts` | Salvar/carregar (`localStorage` chave `cozybuilder-save`), exportar/importar JSON, validação do formato (`v: 1`). |
+| `src/core/SaveSystem.ts` | Salvar/carregar (`localStorage` chave `cozybuilder-save`), exportar/importar JSON, validação do formato (`v: 2`; a v1 é migrada em `Game.load`). |
 | `src/core/EventBus.ts` | Emissor de eventos tipado (`toast`, `month`, `changed`). |
 | `src/roads/` | `RoadGraph`: grafo de nós/segmentos com curvas Bézier quadráticas, snap, planejamento (`plan`) e aplicação (`commit`) de estradas, divisão em cruzamentos, componentes conectadas. `RoadRenderer`: malhas das estradas. |
 | `src/zoning/` | `ZoneGrid`: células de 8 m ao longo das estradas (até 4 de profundidade), reconstruídas quando a rede muda. `ZoneRenderer`: overlay das zonas. |
-| `src/buildings/` | `BuildingDefs`: números de balanceamento (capacidade, consumo, custos). `BuildingFactory`: geometria procedural. `BuildingRenderer`: malhas, ícones, destaque e animação. |
-| `src/sim/` | Lógica sem Three.js: `Building` (estado), `Day` (um dia dos prédios), `Lifecycle` (ocupação, nível, abandono), `Growth` (prédios novos), `CityStats`, `Demand` (RCI), `Economy`, `Utilities`. |
+| `src/buildings/` | `BuildingDefs`: números de balanceamento (capacidade, consumo, custos, redes). `BuildingFactory`: geometria procedural. `BuildingRenderer`: malhas, ícones, destaque e animação. |
+| `src/sim/` | Lógica sem Three.js: `Building` (estado), `Day` (um dia dos prédios), `Lifecycle` (ocupação, nível, abandono), `Growth` (prédios novos), `CityStats`, `Demand` (RCI), `Economy`, `Utilities` (quem é atendido), `Network` (postes, canos, distâncias), `TerrainMaps`, `Pollution`, `AutoNetwork` (rede acompanhando ruas). |
 | `src/tools/` | Ferramentas do jogador, implementando a interface `Tool` (`move/down/up/cancel/key`). |
-| `src/render/` | Cena, câmera, terreno, árvores, materiais/paleta, ícones, `GeoBuilder` (mescla de geometrias). |
+| `src/render/` | Cena, câmera, terreno, árvores, materiais/paleta, ícones, `GeoBuilder` (mescla de geometrias), `NetworkRenderer` (postes, fios, vista subterrânea), `OverlayRenderer` (mapas de calor). |
 | `src/math/` | `bezier.ts` (vetores 2D `{x, z}`, curvas, interseções), `random.ts` (`Rng` com semente) e `SpatialHash`. |
 | `src/i18n/` | `t(key, params)`, troca de idioma, tradução automática com cache. Locales em `src/i18n/locales/*.json`. |
 | `src/ui/` | HUD, barra de ferramentas, painéis, tooltips (`UI.ts`) e `styles.css`. |
@@ -56,9 +56,10 @@ O CI (`.github/workflows/ci.yml`) roda os três em PRs para `main`.
   O visual (`RoadRenderer`, `ZoneRenderer`, `BuildingRenderer`) é derivado do estado lógico.
 - **Aleatoriedade**: na simulação, nunca use `Math.random()`; receba o gerador (`random`) por parâmetro.
   O `Game` guarda um `Rng` cujo estado vai no save, então a partida carregada continua igual.
-- **Fluxo de mudanças na rede**: alterações em estradas ou serviços passam por `Game.refreshLayout()`, que
+- **Fluxo de mudanças**: alterações em estradas ou serviços passam por `Game.refreshLayout()`, que
   reconstrói as células (preservando zona e prédio via `CellMemo`), remove prédios que perderam o lote
-  e invalida as componentes conectadas (`graph.version`).
+  e invalida as redes. Postes e canos mudam `networks.version`. As distâncias e ligações dos lotes são
+  recalculadas sob demanda (`ensureGrids`); estradas não levam energia nem água.
 - **Simulação**: `Game.update(dt)` avança dias conforme a velocidade (`DAYS_PER_SEC`); cada dia roda
   `simDay()` (`simulateBuildings` → `planGrowth` → demanda → orçamento) e,
   a cada `DAYS_PER_MONTH` (30) dias, `endOfMonth()` aplica o saldo.

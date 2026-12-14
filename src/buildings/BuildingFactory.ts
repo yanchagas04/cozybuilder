@@ -195,6 +195,65 @@ export function serviceObject(key: ServiceKey): THREE.Group {
       gb.box(x, 0, z, 0.4, 9, 0.4, 0x8a8f96);
     gb.cylinder(0, 9, 0, 3.0, 3.0, 4, 10, 0x5fa8d3);
     gb.cylinder(0, 13, 0, 3.2, 0, 1.6, 10, 0x3f7fa6);
+  } else if (key === 'solar') {
+    gb.box(0, 0, 0, 29.6, 0.08, 21.6, 0xc9b48a);
+    for (const z of [-7, -1, 5])
+      for (let x = -11; x <= 11; x += 5.5) {
+        gb.box(x, 0, z, 0.3, 1.2, 0.3, 0x8a8f96);
+        gb.matrix.makeRotationX(0.45).setPosition(x, 1.5, z);
+        gb.box(0, 0, 0, 4.8, 0.2, 3.2, 0x2f4f7f, 0x3b66a8);
+        gb.matrix.identity();
+      }
+  } else if (key === 'gas') {
+    gb.box(0, 0, 0, 23.6, 0.1, 17.6, 0xbdb6a8);
+    gb.box(-4, 0, 1, 11, 6, 9, 0xd8d3c8);
+    gb.box(-4, 6, 1, 11.3, 0.4, 9.3, 0x7a8b99);
+    for (const z of [-4, 3]) gb.cylinder(6.5, 0, z, 2.8, 2.8, 5, 12, 0xe8e4da);
+    gb.cylinder(-9, 0, -6, 0.9, 0.7, 20, 8, 0xb5b0a6);
+    gb.cylinder(-9, 17, -6, 0.76, 0.76, 1.5, 8, 0xd9534f);
+  } else if (key === 'nuclear') {
+    gb.box(0, 0, 0, 43.6, 0.1, 33.6, 0xcfcac0);
+    for (const x of [-12, 10]) {
+      gb.cylinder(x, 0, -6, 8, 5, 14, 16, 0xe6e2da, false);
+      gb.cylinder(x, 14, -6, 5, 6, 8, 16, 0xe6e2da, false);
+    }
+    gb.cylinder(-8, 0, 10, 5, 5, 6, 14, 0xd9e4ec);
+    gb.blob(-8, 6, 10, 4.6, 0xd9e4ec, 1);
+    gb.box(9, 0, 9, 18, 6, 9, 0xa9a39a);
+    gb.box(9, 6, 9, 18.3, 0.4, 9.3, 0xf2c14e);
+  } else if (key === 'substation') {
+    gb.box(0, 0, 0, 7.6, 0.1, 7.6, 0x9a9a9a);
+    for (const x of [-2, 2]) {
+      gb.box(x, 0, 0, 2.2, 2.4, 3, 0x6e7d88);
+      for (const z of [-1, 0, 1]) gb.cylinder(x, 2.4, z, 0.18, 0.12, 1.4, 6, 0xf2c14e);
+    }
+    gb.box(0, 4.6, -3, 7, 0.25, 0.25, 0x555555);
+    for (const x of [-3.4, 3.4]) gb.box(x, 0, -3, 0.3, 4.8, 0.3, 0x555555);
+  } else if (key === 'booster') {
+    gb.box(0, 0, 0, 7.6, 0.1, 7.6, 0xcfcac0);
+    gb.box(-1, 0, 0, 4, 3, 5, 0xd9e4ec);
+    gb.box(-1, 3, 0, 4.3, 0.35, 5.3, 0x3f7fa6);
+    gb.cylinder(2.4, 0, -1.4, 0.9, 0.9, 2, 10, 0x4a7fa3);
+    gb.cylinder(2.4, 0, 1.4, 0.9, 0.9, 2, 10, 0x4a7fa3);
+  } else if (key === 'well') {
+    gb.box(0, 0, 0, 7.6, 0.08, 7.6, 0xc9b48a);
+    gb.cylinder(0, 0, 0, 2.2, 2.2, 1.2, 10, 0x9aa3a8);
+    gb.cylinder(0, 1.15, 0, 1.8, 1.8, 0.1, 10, PALETTE.water);
+    for (const x of [-2.3, 2.3]) gb.box(x, 0, 0, 0.3, 4, 0.3, 0x8a5a3b);
+    gb.pyramid(0, 4, 0, 5.6, 3.6, 1.6, 0xc4553d);
+  } else if (key === 'treatment') {
+    gb.box(0, 0, 0, 29.6, 0.1, 21.6, 0xcfcac0);
+    for (const [x, z] of [
+      [2, -5],
+      [11, -5],
+      [2, 5],
+      [11, 5],
+    ]) {
+      gb.cylinder(x, 0, z, 4.2, 4.2, 1.4, 16, 0x9aa3a8);
+      gb.cylinder(x, 1.35, z, 3.7, 3.7, 0.1, 16, PALETTE.water);
+    }
+    gb.box(-9, 0, 1, 9, 5, 12, 0xd9e4ec);
+    gb.box(-9, 5, 1, 9.3, 0.4, 12.3, 0x5a6b7d);
   } else {
     gb.box(0, 0, 0, 17.6, 0.1, 13.6, 0xcfcac0);
     gb.box(-4, 0, 2, 8, 4.2, 6, 0xd9e4ec);

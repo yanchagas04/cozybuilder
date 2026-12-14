@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { SERVICE_DEFS, SERVICE_KEYS, type ServiceKey } from '../../src/buildings/BuildingDefs';
 import { Game } from '../../src/core/Game';
+import { pipesAlong, polesAlong } from '../../src/sim/AutoNetwork';
 import { DAYS_PER_MONTH, START_MONEY } from '../../src/sim/Economy';
 
 export interface Scenario {
@@ -20,7 +21,8 @@ export interface Scenario {
 export const SCENARIOS: Scenario[] = [
   { name: 'pequena', rows: [-60, 60], half: 200, startMoney: START_MONEY, months: 120 },
   { name: 'média', rows: [-150, -50, 50, 150], half: 250, startMoney: START_MONEY, months: 180 },
-  { name: 'grande', rows: [-250, -150, -50, 50, 150, 250], half: 400, startMoney: START_MONEY, months: 180 },
+  // grande começa com mais dinheiro: só as ruas e redes custam mais que o caixa inicial
+  { name: 'grande', rows: [-250, -150, -50, 50, 150, 250], half: 350, startMoney: START_MONEY * 2.5, months: 180 },
 ];
 
 /** Metas de ritmo do modo Normal (docs/fase-2.md), em meses de jogo. */
@@ -56,34 +58,36 @@ function layout(g: Game, s: Scenario): void {
   for (const z of s.rows) g.buildRoad(g.graph.plan(free(-s.half, z), null, free(s.half, z), 'street'));
   const x = s.half - 10;
   const [first, last] = [s.rows[0], s.rows[s.rows.length - 1]];
-  for (const side of [-x, x])
+  // a rua central encurta o caminho das redes
+  for (const side of [-x, 0, x])
     g.buildRoad(g.graph.plan(g.graph.snap({ x: side, z: first }), null, g.graph.snap({ x: side, z: last }), 'street'));
+  for (const seg of g.graph.segs.values()) {
+    for (const p of polesAlong(g.graph, seg)) g.buildPole(p);
+    for (const [a, b] of pipesAlong(g.graph, seg)) g.buildPipe(a, b);
+  }
   [...g.zones.cells.values()].forEach((c, i) => g.paintZone([c], c.x < 0 ? 'R' : i % 2 ? 'C' : 'I'));
 }
 
-/** Coloca o serviço no primeiro lugar livre à beira de uma rua. */
+/** Coloca o serviço no lugar livre à beira de uma rua mais próximo do centro. */
 function place(g: Game, key: ServiceKey, s: Scenario): boolean {
   const off = SERVICE_DEFS[key].d / 2 + 5.5;
-  for (const row of s.rows)
-    for (let x = -s.half + 16; x <= s.half - 16; x += 4)
-      for (const [z, rot] of [
-        [row - off, 0],
-        [row + off, Math.PI],
-      ])
-        if (!g.validateService(key, x, z, rot)) return g.placeService(key, x, z, rot);
-  return false;
+  const spots: [number, number, number][] = [];
+  for (const row of s.rows) for (let x = -s.half + 16; x <= s.half - 16; x += 4) spots.push([x, row - off, 0], [x, row + off, Math.PI]);
+  spots.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+  const spot = spots.find(([x, z, rot]) => !g.validateService(key, x, z, rot));
+  return !!spot && g.placeService(key, ...spot);
 }
 
 /** Amplia um recurso: a maior fonte que cabe no dinheiro, ou a mais barata se ainda não houver nenhuma. */
 function expand(g: Game, s: Scenario, resource: 'power' | 'water'): void {
-  const prod = [...g.buildings.values()].reduce((sum, b) => sum + (b.kind === 'service' ? SERVICE_DEFS[b.service!][resource] : 0), 0);
+  const prod = resource === 'power' ? g.stats.powerProd : g.stats.waterProd;
   const use = resource === 'power' ? g.stats.powerUse : g.stats.waterUse;
   if (prod && use < prod * EXPAND_AT) return;
-  const sources = SERVICE_KEYS.filter((k) => SERVICE_DEFS[k][resource] > 0);
-  const affordable = sources
-    .filter((k) => SERVICE_DEFS[k].cost <= g.money - (prod ? RESERVE : 0))
-    .sort((a, b) => SERVICE_DEFS[b][resource] - SERVICE_DEFS[a][resource]);
-  if (affordable.length) place(g, prod ? affordable[0] : affordable[affordable.length - 1], s);
+  const affordable = SERVICE_KEYS.filter(
+    (k) => SERVICE_DEFS[k][resource] > 0 && SERVICE_DEFS[k].cost <= g.money - (prod ? RESERVE : 0),
+  ).sort((a, b) => SERVICE_DEFS[b][resource] - SERVICE_DEFS[a][resource]);
+  if (!prod) affordable.reverse();
+  affordable.some((k) => place(g, k, s));
 }
 
 export function runScenario(s: Scenario, seed = 1): MonthSample[] {
@@ -104,9 +108,9 @@ export function runScenario(s: Scenario, seed = 1): MonthSample[] {
       balance: Math.round(g.budget.balance),
       buildings: [1, 2, 3].map((l) => zones.filter((b) => b.level === l).length) as [number, number, number],
       abandoned: zones.filter((b) => b.abandoned).length,
-      powerUse: Math.round(g.stats.powerUse),
+      powerUse: g.stats.powerUse,
       powerProd: g.stats.powerProd,
-      waterUse: Math.round(g.stats.waterUse),
+      waterUse: g.stats.waterUse,
       waterProd: g.stats.waterProd,
     });
   }

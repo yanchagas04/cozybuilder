@@ -67,6 +67,17 @@ Ou seja: o jogo está de 3 a 5 vezes mais rápido que a meta, e o dinheiro sobra
 
 ### 2.2 Redes de energia e água
 
+**Feito** (2026-12-14), com os ajustes abaixo em relação à proposta:
+
+- Poste atende lotes a até **44 m** (era 20) e cano a até **36 m** (era 16). Os lotes vão até ~36 m do eixo da rua;
+  com os valores propostos uma linha na rua atendia só uma ou duas fileiras.
+- Fonte de água se liga a canos a até **16 m** da sua área (bastava tocar); fonte de energia, a postes a até 40 m.
+- Fontes continuam precisando ficar perto de uma estrada.
+- Saves v1: fontes antigas mantêm a produção cheia (`fullOutput`). Sem isso, um bombeamento em área sem lençol
+  freático passava a produzir 1 m³ e a cidade era abandonada (visto com um save gerado pela versão anterior).
+  Cidades que usavam quase toda a produção ficam com alguns prédios sem energia por causa da perda.
+- Correção de um defeito antigo: prédio abandonado nunca voltava a ser ocupado.
+
 Modelo (em `src/sim/` / `src/networks/`, sem Three.js):
 
 - **Energia.** Postes são nós; dois postes se ligam se estiverem a até **40 m**. Um prédio está conectado se houver
@@ -96,6 +107,10 @@ Save: **v2**. Migração de saves v1: gerar automaticamente postes e canos ao lo
 (componentes com alguma fonte), sem cobrar, para a cidade não apagar ao carregar.
 
 ### 2.3 Novas fontes e restrições de local
+
+**Feito** (2026-12-14), com os custos e produções das tabelas abaixo. A coluna **Desbloqueio** ainda não vale:
+entra na etapa 2.4, então hoje tudo (inclusive nuclear) está disponível desde o início.
+A poluição é recalculada todo dia.
 
 Mapas do terreno, gerados a partir da semente da partida e mostrados como mapas de calor:
 
@@ -209,3 +224,18 @@ Regras que o simulador verifica:
 
 - 2026-12-14: proposta inicial.
 - 2026-12-14: etapas 2.0 e 2.1 concluídas; números de balanceamento ainda não mudaram.
+- 2026-12-14: etapas 2.2 e 2.3 concluídas. Alcance do poste 20 → 44 m, do cano 16 → 36 m.
+  Eólica $700 → $2.000; caixa d'água $900 → $1.500; carvão $9.000/90 MW → $22.000/100 MW;
+  bombeamento $7.000/80 m³ → $20.000/90 m³.
+
+Ritmo depois das etapas 2.2 e 2.3 (mês em que a população é atingida):
+
+| Cidade | 500 | 2.000 | 5.000 | 15.000 |
+| --- | --- | --- | --- | --- |
+| Meta | 6–12 | 24–36 | 48–72 | 120–180 |
+| Pequena | 7 | 26 | não atinge | não atinge |
+| Média | 27 | 57 | 71 | 86 |
+| Grande (começa com $150 mil) | 9 | 32 | 51 | 67 |
+
+As redes encarecem muito o começo (a cidade média fica quase parada nos 2 primeiros anos) e o fim do jogo
+ainda sobra dinheiro. Ajustar na etapa 2.6.

@@ -23,8 +23,8 @@ describe.runIf(import.meta.env.MODE === 'balance')(
             'saldo/mês': m.balance,
             'níveis 1/2/3': m.buildings.join('/'),
             abandonados: m.abandoned,
-            energia: `${m.powerUse}/${m.powerProd}`,
-            água: `${m.waterUse}/${m.waterProd}`,
+            energia: `${m.powerUse.toFixed(0)}/${m.powerProd.toFixed(0)}`,
+            água: `${m.waterUse.toFixed(0)}/${m.waterProd.toFixed(0)}`,
           })),
       );
       for (const t of TARGETS) {

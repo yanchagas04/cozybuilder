@@ -17,6 +17,7 @@ export interface Budget {
   incomeI: number;
   roads: number;
   services: number;
+  network: number;
   loan: number;
   income: number;
   expenses: number;
@@ -29,6 +30,7 @@ export interface BudgetInput {
   workersI: number;
   roadUpkeep: number;
   serviceUpkeep: number;
+  networkUpkeep: number;
   loan: Loan | null;
   taxes: Taxes;
 }
@@ -40,13 +42,14 @@ export function monthlyBudget(i: BudgetInput): Budget {
   const incomeI = i.workersI * i.taxes.I * 0.45;
   const loan = i.loan ? Math.min(i.loan.monthly, i.loan.remaining) : 0;
   const income = incomeR + incomeC + incomeI;
-  const expenses = i.roadUpkeep + i.serviceUpkeep + loan;
+  const expenses = i.roadUpkeep + i.serviceUpkeep + i.networkUpkeep + loan;
   return {
     incomeR,
     incomeC,
     incomeI,
     roads: i.roadUpkeep,
     services: i.serviceUpkeep,
+    network: i.networkUpkeep,
     loan,
     income,
     expenses,

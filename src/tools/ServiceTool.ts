@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SERVICE_DEFS, type ServiceKey } from '../buildings/BuildingDefs';
 import { serviceObject } from '../buildings/BuildingFactory';
+import type { OverlayKind } from '../render/OverlayRenderer';
 import { t } from '../i18n/i18n';
 import { type V2, closestOnCurve } from '../math/bezier';
 import { MAT } from '../render/materials';
@@ -10,6 +11,8 @@ import { type Tool, type ToolContext, money } from './Tool';
 export class ServiceTool implements Tool {
   hint = 'hintService';
   showGrid = false;
+  overlay?: OverlayKind;
+  underground: boolean;
   private ghost: THREE.Group;
   private manualRot = 0;
   private pos = { x: 0, z: 0, rot: 0 };
@@ -20,6 +23,9 @@ export class ServiceTool implements Tool {
     public service: ServiceKey,
   ) {
     this.ghost = serviceObject(service);
+    const d = SERVICE_DEFS[service];
+    this.overlay = d.extender ? d.resource : (d.terrain ?? (d.pollution || d.awayFromHomes ? 'pollution' : d.resource));
+    this.underground = d.resource === 'water';
   }
 
   activate(): void {
@@ -64,7 +70,12 @@ export class ServiceTool implements Tool {
     this.ghost.traverse((o) => {
       if (o instanceof THREE.Mesh) o.material = mat;
     });
-    const info = `${t(this.service)} · ${money(d.cost)}`;
+    let info = `${t(this.service)} · ${money(d.cost)}`;
+    if (d.terrain) {
+      const { power, water, factor } = g.productionOf(this.service, this.pos.x, this.pos.z);
+      const output = d.power ? `⚡ ${power.toFixed(1)} MW` : `💧 ${water.toFixed(1)} m³`;
+      info += `\n${t(d.terrain === 'wind' ? 'layerWind' : 'layerAquifer')} ${Math.round(factor * 100)}% · ${output}`;
+    }
     this.ctx.tooltip(err ? `${t(err)}\n${info}` : info, !!err);
   }
 

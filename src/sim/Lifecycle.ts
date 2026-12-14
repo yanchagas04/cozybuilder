@@ -24,6 +24,9 @@ export interface DayContext {
   /** população da cidade no início do dia */
   residents: number;
   random: () => number;
+  /** limite local de nível e de ocupação (poluição) */
+  maxLevel: number;
+  occupancyCap: number;
   /** reserva a energia/água a mais do próximo nível; `false` se a rede não aguenta */
   reserveUpgrade: (b: Building) => boolean;
 }
@@ -55,12 +58,12 @@ export function tickZoneBuilding(b: Building, ctx: DayContext): LifecycleChange 
   }
 
   b.noServiceDays = 0;
-  const target = b.zone === 'R' ? def.capacity : def.capacity * ctx.employRate;
+  const target = b.zone === 'R' ? def.capacity * ctx.occupancyCap : def.capacity * ctx.employRate;
   const step = Math.max(1, def.capacity * 0.15);
   b.occupants += Math.sign(target - b.occupants) * Math.min(step, Math.abs(target - b.occupants));
 
   const canUpgrade =
-    b.level < LIFECYCLE.maxLevel &&
+    b.level < Math.min(LIFECYCLE.maxLevel, ctx.maxLevel) &&
     b.age > LIFECYCLE.upgradeMinAge &&
     b.occupants >= def.capacity * LIFECYCLE.upgradeMinOccupancy &&
     ctx.residents >= LEVEL_POP[b.level];

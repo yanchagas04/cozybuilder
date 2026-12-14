@@ -29,7 +29,8 @@ export function readSave(): SaveData | null {
 export function parseSave(raw: string): SaveData | null {
   try {
     const d = JSON.parse(raw) as SaveData;
-    if (d.v !== 1 || !d.graph || !Array.isArray(d.buildings)) return null;
+    // v1 é migrada em `Game.load`
+    if ((d.v !== 1 && d.v !== 2) || !d.graph || !Array.isArray(d.buildings)) return null;
     return d;
   } catch {
     return null;

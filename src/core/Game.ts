@@ -1,9 +1,11 @@
 import type * as THREE from 'three';
-import { SERVICE_DEFS, type ServiceKey, ZONE_DEFS, type ZoneKind } from '../buildings/BuildingDefs';
+import { NETWORK, type Resource, SERVICE_DEFS, type ServiceKey, ZONE_DEFS, type ZoneKind } from '../buildings/BuildingDefs';
 import { VARIANTS } from '../buildings/BuildingFactory';
 import { BuildingRenderer } from '../buildings/BuildingRenderer';
 import { type V2, pointInRect, sampleCurve } from '../math/bezier';
 import { Rng, randomSeed } from '../math/random';
+import { NetworkRenderer } from '../render/NetworkRenderer';
+import { OverlayRenderer } from '../render/OverlayRenderer';
 import { Trees } from '../render/Trees';
 import { MAP_HALF, ROAD_TYPES, RoadGraph, type RoadGraphJSON, type RoadPlan } from '../roads/RoadGraph';
 import { RoadRenderer } from '../roads/RoadRenderer';
@@ -12,8 +14,12 @@ import { type Stats, serviceUpkeep, zoneStats } from '../sim/CityStats';
 import { simulateBuildings } from '../sim/Day';
 import { type DemandValues, type Taxes, smoothDemand, targetDemand } from '../sim/Demand';
 import { type Budget, DAYS_PER_MONTH, LOAN_AMOUNT, type Loan, monthlyBudget, newLoan, START_MONEY } from '../sim/Economy';
+import { pipesAlong, polesAlong } from '../sim/AutoNetwork';
 import { planGrowth } from '../sim/Growth';
-import { reserveSpare } from '../sim/Utilities';
+import { isLinked, type LinkState, MIN_PIPE, Networks, type NetworksJSON, ResourceGrid, type Station } from '../sim/Network';
+import { PollutionGrid, type Polluter, POLLUTION } from '../sim/Pollution';
+import { MIN_AQUIFER, TerrainMaps } from '../sim/TerrainMaps';
+import { type Producer, reserveSpare } from '../sim/Utilities';
 import { type Cell, type CellMemo, type Zone, ZoneGrid } from '../zoning/ZoneGrid';
 import { ZoneRenderer } from '../zoning/ZoneRenderer';
 import { EventBus } from './EventBus';
@@ -27,8 +33,11 @@ type GameEvents = {
 };
 
 export interface SaveData {
-  v: 1;
+  v: 1 | 2;
   graph: RoadGraphJSON;
+  /** ausentes em saves v1 */
+  networks?: NetworksJSON;
+  mapSeed?: number;
   cells: CellMemo[];
   buildings: {
     id: number;
@@ -45,6 +54,7 @@ export interface SaveData {
     noServiceDays: number;
     /** ausente em saves antigos */
     abandonedDays?: number;
+    fullOutput?: boolean;
     age: number;
   }[];
   nextBuildingId: number;
@@ -65,6 +75,9 @@ const DAYS_PER_SEC = [0, 1, 2.5, 6];
 export class Game {
   graph = new RoadGraph();
   zones = new ZoneGrid();
+  networks = new Networks();
+  pollution = new PollutionGrid();
+  maps: TerrainMaps;
   buildings = new Map<number, Building>();
   nextBuildingId = 1;
 
@@ -95,10 +108,13 @@ export class Game {
   readonly roadView: RoadRenderer;
   readonly zoneView: ZoneRenderer;
   readonly trees: Trees;
+  readonly networkView: NetworkRenderer;
+  readonly overlayView: OverlayRenderer;
   private readonly buildingView: BuildingRenderer;
   private rng: Rng;
-  private nodeComp = new Map<number, number>();
-  private compVersion = -1;
+  private grids: Record<Resource, ResourceGrid> | null = null;
+  private gridsVersion = -1;
+  private lotLinks = new Map<string, [LinkState, LinkState]>();
   /** dia do último aviso de que faltam energia/água para crescer */
   private warnedDay = -Infinity;
   private acc = 0;
@@ -108,10 +124,13 @@ export class Game {
     seed = randomSeed(),
   ) {
     this.rng = new Rng(seed);
+    this.maps = new TerrainMaps(seed);
     this.roadView = new RoadRenderer(scene);
     this.zoneView = new ZoneRenderer(scene);
     this.trees = new Trees(scene);
     this.buildingView = new BuildingRenderer(scene);
+    this.networkView = new NetworkRenderer(scene);
+    this.overlayView = new OverlayRenderer(scene);
     this.budget = this.computeBudget();
   }
 
@@ -140,23 +159,121 @@ export class Game {
     return true;
   }
 
-  private ensureComponents(): void {
-    if (this.compVersion === this.graph.version) return;
-    this.nodeComp = this.graph.components();
-    this.compVersion = this.graph.version;
-    for (const b of this.buildings.values()) b.comp = this.compOf(b);
+  // ------------------------------------------------------------------ redes
+
+  private stations(): Station[] {
+    const out: Station[] = [];
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service') continue;
+      const d = SERVICE_DEFS[b.service!];
+      out.push({ id: b.id, resource: d.resource, x: b.x, z: b.z, w: d.w, d: d.d, rot: b.rot, extender: !!d.extender });
+    }
+    return out;
   }
 
-  private compOf(b: Building): number | null {
-    if (b.kind === 'zone') {
-      const cell = b.cellKey ? this.zones.cells.get(b.cellKey) : undefined;
-      if (!cell) return null;
-      const seg = this.graph.segs.get(cell.segId);
-      return seg ? (this.nodeComp.get(seg.a) ?? null) : null;
+  /** Recalcula distâncias e ligações quando postes, canos, estações ou lotes mudam. */
+  private ensureGrids(): Record<Resource, ResourceGrid> {
+    if (this.grids && this.gridsVersion === this.networks.version) return this.grids;
+    const stations = this.stations();
+    this.grids = {
+      power: new ResourceGrid(this.networks, 'power', stations),
+      water: new ResourceGrid(this.networks, 'water', stations),
+    };
+    this.gridsVersion = this.networks.version;
+    this.lotLinks.clear();
+    for (const b of this.buildings.values()) this.linkBuilding(b, this.grids);
+    this.overlayView.dirty();
+    return this.grids;
+  }
+
+  private linkBuilding(b: Building, grids: Record<Resource, ResourceGrid>): void {
+    if (b.kind !== 'zone') return;
+    b.powerLink = grids.power.linkAt(b);
+    b.waterLink = grids.water.linkAt(b);
+  }
+
+  private invalidateGrids(): void {
+    this.grids = null;
+  }
+
+  /** Como um lote é atendido pelas redes: [energia, água]. */
+  lotLink(cell: Cell): [LinkState, LinkState] {
+    const grids = this.ensureGrids();
+    let links = this.lotLinks.get(cell.key);
+    if (!links) {
+      links = [grids.power.linkAt(cell), grids.water.linkAt(cell)];
+      this.lotLinks.set(cell.key, links);
     }
-    const d = SERVICE_DEFS[b.service!];
-    const s = this.graph.findSegNear({ x: b.x, z: b.z }, Math.max(d.w, d.d) / 2 + 20);
-    return s ? (this.nodeComp.get(s.seg.a) ?? null) : null;
+    return links;
+  }
+
+  /** Produção real de uma fonte, já considerando vento ou lençol freático (exceto com `fullOutput`). */
+  productionOf(key: ServiceKey, x: number, z: number, fullOutput = false): { power: number; water: number; factor: number } {
+    const d = SERVICE_DEFS[key];
+    const terrain = fullOutput ? undefined : d.terrain;
+    const factor = terrain === 'wind' ? this.maps.wind(x, z) : terrain === 'aquifer' ? this.maps.aquifer(x, z) : 1;
+    return { power: d.power * factor, water: d.water * factor, factor };
+  }
+
+  private producers(): Producer[] {
+    const grids = this.ensureGrids();
+    const out: Producer[] = [];
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service' || SERVICE_DEFS[b.service!].extender) continue;
+      const { power, water } = this.productionOf(b.service!, b.x, b.z, b.fullOutput);
+      out.push({ power, water, powerComp: grids.power.stationComp(b.id), waterComp: grids.water.stationComp(b.id) });
+    }
+    return out;
+  }
+
+  updatePollution(): void {
+    const sources: Polluter[] = [];
+    for (const b of this.buildings.values()) {
+      if (b.kind === 'service') {
+        const p = SERVICE_DEFS[b.service!].pollution;
+        if (p) sources.push({ x: b.x, z: b.z, ...p });
+      } else if (b.zone === 'I' && !b.abandoned) sources.push({ x: b.x, z: b.z, ...POLLUTION.industry });
+    }
+    this.pollution.update(sources);
+  }
+
+  /** Coloca um poste; devolve `false` se não puder. Um poste já existente no ponto é reaproveitado. */
+  buildPole(p: V2): boolean {
+    if (this.networks.poleAt(p)) return true;
+    if (Math.abs(p.x) > MAP_HALF || Math.abs(p.z) > MAP_HALF || this.serviceBlocked(p, 0.3)) return false;
+    if (!this.spend(NETWORK.poleCost)) return false;
+    this.networks.addPole(p);
+    this.trees.clear(p, 3);
+    this.events.emit('changed', null);
+    return true;
+  }
+
+  removePole(id: number): void {
+    if (!this.networks.removePole(id)) return;
+    this.money += Math.round(NETWORK.poleCost * 0.5);
+    this.events.emit('changed', null);
+  }
+
+  pipeCost(a: V2, b: V2): number {
+    return Math.round(Math.hypot(b.x - a.x, b.z - a.z) * NETWORK.pipeCostPerM);
+  }
+
+  buildPipe(from: V2, to: V2): boolean {
+    const [a, b] = [this.networks.snapPipe(from), this.networks.snapPipe(to)];
+    if (Math.hypot(b.x - a.x, b.z - a.z) < MIN_PIPE) return false;
+    if ([a, b].some((p) => Math.abs(p.x) > MAP_HALF || Math.abs(p.z) > MAP_HALF)) return false;
+    if (!this.spend(this.pipeCost(a, b))) return false;
+    this.networks.addPipe(a, b);
+    this.events.emit('changed', null);
+    return true;
+  }
+
+  removePipe(id: number): void {
+    const e = this.networks.pipes.get(id);
+    if (!e) return;
+    this.money += Math.round(this.networks.pipeLength(e) * NETWORK.pipeCostPerM * 0.5);
+    this.networks.removePipe(id);
+    this.events.emit('changed', null);
   }
 
   /** Reconstrói zonas e visuais depois que estradas ou serviços mudam. */
@@ -181,8 +298,7 @@ export class Game {
     }
     this.roadView.sync(this.graph);
     this.zoneView.dirty();
-    this.compVersion = -1;
-    this.ensureComponents();
+    this.invalidateGrids();
     this.events.emit('changed', null);
   }
 
@@ -243,7 +359,7 @@ export class Game {
   private spawnZoneBuilding(cell: Cell, zone: ZoneKind, variant: number): void {
     const b = this.addBuilding({ kind: 'zone', zone, level: 1, variant, x: cell.x, z: cell.z, rot: cell.rot, cellKey: cell.key }, true);
     cell.buildingId = b.id;
-    b.comp = this.compOf(b);
+    this.linkBuilding(b, this.ensureGrids());
     this.trees.clear(cell, 6);
     this.zones.version++;
   }
@@ -265,7 +381,10 @@ export class Game {
     const b = this.buildings.get(id);
     if (!b) return;
     this.removeBuilding(id, true);
-    if (b.kind === 'service') this.refreshLayout();
+    if (b.kind === 'service') {
+      this.refreshLayout();
+      this.updatePollution();
+    }
     this.events.emit('changed', null);
   }
 
@@ -292,6 +411,11 @@ export class Game {
       if (this.graph.clearance(p) < 0.5) return 'blocked';
       if (this.serviceBlocked(p, 0.5)) return 'blocked';
     }
+    for (const n of this.networks.poles.values()) if (pointInRect(n, x, z, d.w / 2, d.d / 2, rot, 0.3)) return 'blocked';
+    if (d.terrain === 'aquifer' && this.maps.aquifer(x, z) < MIN_AQUIFER) return 'noAquifer';
+    if (d.awayFromHomes) {
+      for (const c of this.zones.cells.values()) if (c.zone === 'R' && Math.hypot(c.x - x, c.z - z) < d.awayFromHomes) return 'nearHomes';
+    }
     if (this.graph.clearance({ x, z }, 80) - Math.max(d.w, d.d) / 2 > 14) return 'needRoad';
     if (this.money < d.cost) return 'noMoney';
     return null;
@@ -308,6 +432,7 @@ export class Game {
     this.addBuilding({ kind: 'service', service: key, level: 1, variant: 0, x, z, rot }, true);
     this.trees.clear({ x, z }, Math.max(d.w, d.d) / 2 + 3);
     this.refreshLayout();
+    this.updatePollution();
     return true;
   }
 
@@ -318,6 +443,9 @@ export class Game {
 
     this.roadView.sync(this.graph);
     this.zoneView.sync(this.zones);
+    this.networkView.sync(this.networks);
+    if (this.overlayView.needsGrids) this.ensureGrids();
+    this.overlayView.sync(this);
 
     // tempo
     const dps = DAYS_PER_SEC[this.speed] ?? 0;
@@ -345,6 +473,7 @@ export class Game {
       workersI: this.stats.workersI,
       roadUpkeep: roads,
       serviceUpkeep: serviceUpkeep(this.buildings.values()),
+      networkUpkeep: this.networks.upkeep(),
       loan: this.loan,
       taxes: this.taxes,
     });
@@ -353,10 +482,12 @@ export class Game {
   /** Avança um dia. `update()` chama conforme a velocidade; também usado nos testes. */
   simDay(): void {
     this.day++;
-    this.ensureComponents();
+    this.ensureGrids();
+    this.updatePollution();
 
     const buildings = [...this.buildings.values()];
-    const { utilities, changes, spare } = simulateBuildings(buildings, this.rng.next);
+    const pollutionAt = (p: V2) => this.pollution.at(p.x, p.z);
+    const { utilities, changes, spare } = simulateBuildings(buildings, this.producers(), pollutionAt, this.rng.next);
     Object.assign(this.stats, utilities);
     for (const { building, change } of changes) {
       if (change === 'expired') this.removeBuilding(building.id, false);
@@ -366,9 +497,10 @@ export class Game {
 
     let blocked = false;
     const reserve = (cell: Cell, zone: ZoneKind): boolean => {
-      const seg = this.graph.segs.get(cell.segId);
+      if (zone === 'R' && !this.acceptsHome(cell)) return false;
+      const links = this.lotLink(cell).map((l) => (isLinked(l) ? l : null));
       const { power, water } = ZONE_DEFS[zone][0];
-      const ok = reserveSpare(spare, seg ? (this.nodeComp.get(seg.a) ?? null) : null, power, water);
+      const ok = reserveSpare(spare, links[0], links[1], power, water);
       blocked ||= !ok;
       return ok;
     };
@@ -383,6 +515,18 @@ export class Game {
     this.budget = this.computeBudget();
 
     if (this.day % DAYS_PER_MONTH === 0) this.endOfMonth();
+  }
+
+  /** Poluição e usina nuclear por perto afastam moradores de um lote vazio. */
+  private acceptsHome(cell: Cell): boolean {
+    const pollution = this.pollution.at(cell.x, cell.z);
+    if (pollution >= POLLUTION.severe || (pollution > 0 && this.rng.next() < pollution)) return false;
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service') continue;
+      const away = SERVICE_DEFS[b.service!].awayFromHomes;
+      if (away && Math.hypot(cell.x - b.x, cell.z - b.z) < away) return false;
+    }
+    return true;
   }
 
   private endOfMonth(): void {
@@ -434,8 +578,10 @@ export class Game {
 
   serialize(): SaveData {
     return {
-      v: 1,
+      v: 2,
       graph: this.graph.toJSON(),
+      networks: this.networks.toJSON(),
+      mapSeed: this.maps.seed,
       cells: this.zones.memo(),
       buildings: [...this.buildings.values()].map((b) => ({
         id: b.id,
@@ -451,6 +597,7 @@ export class Game {
         abandoned: b.abandoned,
         noServiceDays: b.noServiceDays,
         abandonedDays: b.abandonedDays,
+        fullOutput: b.fullOutput,
         age: b.age,
       })),
       nextBuildingId: this.nextBuildingId,
@@ -468,6 +615,11 @@ export class Game {
     for (const id of [...this.buildings.keys()]) this.removeBuilding(id, false);
     this.graph = new RoadGraph();
     this.zones = new ZoneGrid();
+    this.networks = new Networks();
+    this.gridsVersion = -1;
+    this.invalidateGrids();
+    this.overlayView.dirty();
+    this.networkView.dirty();
     this.trees.restoreAll();
     this.warnedDay = -Infinity;
   }
@@ -475,6 +627,8 @@ export class Game {
   load(s: SaveData): void {
     this.clear();
     this.graph.load(s.graph);
+    this.maps = new TerrainMaps(s.mapSeed ?? s.rng ?? randomSeed());
+    if (s.networks) this.networks.load(s.networks);
     for (const b of s.buildings) this.addBuilding(b, false);
     this.nextBuildingId = s.nextBuildingId;
     this.money = s.money;
@@ -487,9 +641,36 @@ export class Game {
     this.refreshLayout(s.cells);
     // prédios zoneados sem lote (não deveria ocorrer) são removidos
     for (const b of [...this.buildings.values()]) if (b.kind === 'zone' && !b.cellKey) this.removeBuilding(b.id, false);
+    if (s.v === 1) this.migrateNetworks();
+    this.invalidateGrids();
+    this.updatePollution();
     this.computeStats();
     this.budget = this.computeBudget();
     this.zoneView.dirty();
+  }
+
+  /**
+   * Saves v1 distribuíam energia e água pelas ruas: cria, sem custo, postes e canos ao longo das ruas
+   * ligadas a alguma fonte daquele recurso, para a cidade não apagar.
+   */
+  private migrateNetworks(): void {
+    const comps = this.graph.components();
+    const supplied: Record<Resource, Set<number>> = { power: new Set(), water: new Set() };
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service') continue;
+      const d = SERVICE_DEFS[b.service!];
+      if (d.terrain) b.fullOutput = true;
+      const near = this.graph.findSegNear({ x: b.x, z: b.z }, Math.max(d.w, d.d) / 2 + 20);
+      const comp = near ? comps.get(near.seg.a) : undefined;
+      if (comp !== undefined) supplied[d.resource].add(comp);
+    }
+    for (const seg of this.graph.segs.values()) {
+      const comp = comps.get(seg.a)!;
+      if (supplied.power.has(comp))
+        for (const p of polesAlong(this.graph, seg)) if (!this.networks.poleAt(p) && !this.serviceBlocked(p, 0.3)) this.networks.addPole(p);
+      if (supplied.water.has(comp)) for (const [a, b] of pipesAlong(this.graph, seg)) this.networks.addPipe(a, b);
+    }
+    if (supplied.power.size || supplied.water.size) this.toast('migrated');
   }
 
   reset(): void {
@@ -500,9 +681,12 @@ export class Game {
     this.demand = { R: 75, C: 15, I: 30 };
     this.loan = null;
     this.lastMonth = null;
-    this.rng = new Rng(randomSeed());
+    const seed = randomSeed();
+    this.rng = new Rng(seed);
+    this.maps = new TerrainMaps(seed);
     this.nextBuildingId = 1;
     this.refreshLayout([]);
+    this.updatePollution();
     this.computeStats();
     this.budget = this.computeBudget();
   }

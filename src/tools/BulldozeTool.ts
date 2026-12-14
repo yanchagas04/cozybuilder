@@ -2,38 +2,50 @@ import type { V2 } from '../math/bezier';
 import type { RoadSeg } from '../roads/RoadGraph';
 import type { Tool, ToolContext } from './Tool';
 
-/** Demole estradas e prédios sob o cursor (clique ou arraste). */
+/** Demole prédios, postes e estradas sob o cursor (clique ou arraste). Com `pipesOnly`, remove só canos. */
 export class BulldozeTool implements Tool {
-  hint = 'hintBulldoze';
+  hint: string;
   showGrid = false;
+  underground: boolean;
   private active = false;
   private seg: RoadSeg | null = null;
   private building: number | null = null;
+  private pole: number | null = null;
+  private pipe: number | null = null;
 
-  constructor(private ctx: ToolContext) {}
+  constructor(
+    private ctx: ToolContext,
+    private pipesOnly = false,
+  ) {
+    this.hint = pipesOnly ? 'hintRemovePipes' : 'hintBulldoze';
+    this.underground = pipesOnly;
+  }
 
   private pick(p: V2): void {
     const g = this.ctx.game;
-    this.building = g.pickBuilding(this.ctx.ray);
+    this.building = this.pole = this.pipe = null;
     this.seg = null;
-    if (this.building === null) {
-      const s = g.graph.findSegNear(p, 1);
-      this.seg = s ? s.seg : null;
+    if (this.pipesOnly) this.pipe = g.networks.pipeAt(p, 3)?.id ?? null;
+    else {
+      this.pole = g.networks.poleAt(p, 2.5)?.id ?? null;
+      if (this.pole === null) this.building = g.pickBuilding(this.ctx.ray);
+      if (this.pole === null && this.building === null) this.seg = g.graph.findSegNear(p, 1)?.seg ?? null;
     }
     g.highlightBuilding(this.building);
     g.roadView.highlight(this.seg);
+    g.networkView.highlight(g.networks, this.pole !== null ? { pole: this.pole } : this.pipe !== null ? { pipe: this.pipe } : null);
   }
 
   private apply(): void {
     const g = this.ctx.game;
-    if (this.building !== null) {
-      g.highlightBuilding(null);
-      g.bulldozeBuilding(this.building);
-    } else if (this.seg) {
-      g.roadView.highlight(null);
-      g.bulldozeSeg(this.seg.id);
-    }
-    this.building = null;
+    g.highlightBuilding(null);
+    g.roadView.highlight(null);
+    g.networkView.highlight(g.networks, null);
+    if (this.pole !== null) g.removePole(this.pole);
+    else if (this.pipe !== null) g.removePipe(this.pipe);
+    else if (this.building !== null) g.bulldozeBuilding(this.building);
+    else if (this.seg) g.bulldozeSeg(this.seg.id);
+    this.building = this.pole = this.pipe = null;
     this.seg = null;
   }
 
@@ -54,8 +66,10 @@ export class BulldozeTool implements Tool {
   }
 
   deactivate(): void {
-    this.ctx.game.highlightBuilding(null);
-    this.ctx.game.roadView.highlight(null);
+    const g = this.ctx.game;
+    g.highlightBuilding(null);
+    g.roadView.highlight(null);
+    g.networkView.highlight(g.networks, null);
   }
 }
 

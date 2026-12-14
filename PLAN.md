@@ -10,7 +10,8 @@ Já funciona:
 - [x] Estradas (rua/avenida), retas e curvas, com cruzamentos e junções em T automáticos
 - [x] Zoneamento R/C/I em células ao longo das estradas, com pincel ajustável
 - [x] Crescimento de prédios guiado pela demanda RCI, 3 níveis, 6 variantes procedurais
-- [x] Energia (turbina eólica, usina a carvão) e água (caixa d'água, bombeamento) pela rede de estradas
+- [x] Energia por postes e água por canos, com alcance e perda por distância; fontes variadas, extensores,
+      mapas de vento e lençol freático, poluição
 - [x] Abandono por falta de serviço e recuperação
 - [x] Orçamento mensal, impostos por zona, empréstimo
 - [x] Salvar/carregar no navegador, exportar/importar JSON
@@ -33,8 +34,8 @@ Especificação completa, com números e metas: [docs/fase-2.md](docs/fase-2.md)
 
 - [x] 2.0 Simulador de balanceamento (`npm run balance`) e guarda de regressão do ritmo
 - [x] 2.1 Correções: lote só recebe prédio e prédio só sobe de nível com serviço disponível, com aviso ao jogador
-- [ ] 2.2 Redes: postes, canos, subestação e elevatória; alcance e perda por distância; mapas de calor; save v2 com migração
-- [ ] 2.3 Novas fontes (solar, gás, nuclear, poço, tratamento), mapas de vento e lençol freático, poluição
+- [x] 2.2 Redes: postes, canos, subestação e elevatória; alcance e perda por distância; mapas de calor; save v2 com migração
+- [x] 2.3 Novas fontes (solar, gás, nuclear, poço, tratamento), mapas de vento e lençol freático, poluição
 - [ ] 2.4 Marcos de população que desbloqueiam construções, dão bônus e aumentam o empréstimo
 - [ ] 2.5 Dificuldade (fácil, normal, difícil) e sandbox
 - [ ] 2.6 Balanceamento final com o simulador

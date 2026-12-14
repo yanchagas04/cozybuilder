@@ -2,13 +2,26 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Game, type SaveData } from '../src/core/Game';
 import { Rng } from '../src/math/random';
+import { pipesAlong, polesAlong } from '../src/sim/AutoNetwork';
 import { LIFECYCLE } from '../src/sim/Lifecycle';
+import { maxResidentialLevel } from '../src/sim/Pollution';
+import { MIN_AQUIFER } from '../src/sim/TerrainMaps';
 import { DAYS_PER_MONTH } from '../src/sim/Economy';
 
 // os ícones desenham em <canvas>, que não existe no Node
 vi.mock('../src/render/Icons', () => ({ iconMaterial: () => new THREE.SpriteMaterial() }));
 
 const free = (x: number, z: number) => ({ kind: 'free' as const, p: { x, z } });
+
+/** Postes e canos ao longo de todas as ruas. */
+function wire(g: Game): void {
+  g.money += 1e6;
+  for (const seg of g.graph.segs.values()) {
+    for (const p of polesAlong(g.graph, seg)) g.buildPole(p);
+    for (const [a, b] of pipesAlong(g.graph, seg)) g.buildPipe(a, b);
+  }
+  g.money -= 1e6;
+}
 
 /** Uma rua com zonas R/C/I dos dois lados e, opcionalmente, energia e água. */
 function city(seed: number, services = true): Game {
@@ -23,6 +36,7 @@ function city(seed: number, services = true): Game {
     ] as const) {
       expect(g.placeService(key, x, 9, Math.PI)).toBe(true);
     }
+    wire(g);
   }
   const cells = [...g.zones.cells.values()];
   g.paintZone(
@@ -139,5 +153,72 @@ describe('game', () => {
     expect(g.buildings.size).toBe(old.buildings.length);
     expect(zoned(g).every((b) => b.abandonedDays === 0)).toBe(true);
     run(g, 30);
+  });
+
+  it('postes e canos é que levam energia e água, não a rua', () => {
+    const g = city(1);
+    for (const id of [...g.networks.poles.keys()]) g.removePole(id);
+    run(g, 60);
+    expect(zoned(g)).toHaveLength(0);
+  });
+
+  it('prédio abandonado volta quando o serviço retorna', () => {
+    const g = run(city(1), 30);
+    const first = zoned(g)[0];
+    const pipes = g.serialize().networks!;
+    for (const id of [...g.networks.pipes.keys()]) g.removePipe(id);
+    run(g, LIFECYCLE.abandonAfterDays + 1);
+    expect(first.abandoned).toBe(true);
+    g.networks.load(pipes);
+    run(g, 10);
+    expect(first.abandoned).toBe(false);
+  });
+
+  it('migra um save v1 criando postes e canos ao longo das ruas', () => {
+    const v1 = roundTrip(run(city(1), 90));
+    v1.v = 1;
+    delete v1.networks;
+    delete v1.mapSeed;
+    const g = new Game(new THREE.Scene(), 999);
+    const money = v1.money;
+    g.load(v1);
+    expect(g.money).toBe(money);
+    expect(g.networks.poles.size).toBeGreaterThan(0);
+    expect(g.networks.pipes.size).toBeGreaterThan(0);
+    run(g, 2);
+    const list = zoned(g).filter((b) => !b.abandoned);
+    expect(list.length).toBeGreaterThan(10);
+    // a perda na rede pode deixar alguns sem serviço numa cidade que já usava toda a produção
+    expect(list.filter((b) => b.powered && b.watered).length / list.length).toBeGreaterThan(0.85);
+    // fontes antigas não são penalizadas pelos mapas do terreno
+    const towers = [...g.buildings.values()].filter((b) => b.service === 'waterTower' || b.service === 'wind');
+    expect(towers.every((b) => b.service !== 'wind' || b.fullOutput)).toBe(true);
+    expect(g.stats.powerProd).toBe(16);
+  });
+
+  it('a eólica produz conforme o vento e o poço exige lençol freático', () => {
+    const g = city(1);
+    const { power, factor } = g.productionOf('wind', 100, 100);
+    expect(power).toBeCloseTo(8 * factor);
+    expect(factor).toBeGreaterThanOrEqual(0.5);
+    expect(factor).toBeLessThanOrEqual(1);
+    g.money = 1e6;
+    let checked = 0;
+    for (let x = -100; x <= 100; x += 4) {
+      const err = g.validateService('well', x, -9, 0);
+      expect(err === 'noAquifer').toBe(g.maps.aquifer(x, -9) < MIN_AQUIFER);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('usina a carvão polui e segura o nível das casas vizinhas', () => {
+    const g = city(1);
+    g.money = 1e6;
+    g.graph.commit(g.graph.plan(free(-200, 200), null, free(200, 200), 'street'));
+    expect(g.placeService('coal', 0, 183, 0)).toBe(true);
+    expect(g.pollution.at(0, 183)).toBeGreaterThan(0.8);
+    expect(maxResidentialLevel(g.pollution.at(0, 183))).toBe(1);
+    expect(g.pollution.at(0, -300)).toBe(0);
   });
 });

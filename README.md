@@ -15,8 +15,12 @@ npm test         # testes de geometria e simulação
 
 - **Estradas**: rua ou avenida, modo reto ou curvo. Cruzamentos são criados automaticamente.
 - **Zoneamento**: pinte Residencial, Comercial ou Industrial nas células ao longo das estradas (`[` e `]` mudam o pincel).
-- **Serviços**: turbinas e usina geram energia, a caixa d'água e a estação de bombeamento fornecem água.
-  Energia e água chegam aos prédios pela rede de estradas conectada ao serviço.
+- **Energia**: construa uma fonte (eólica, solar, carvão, gás ou nuclear) e leve a energia com **postes** até os lotes.
+  Uma **subestação** renova o alcance.
+- **Água**: construa uma fonte (caixa d'água, poço, bombeamento ou tratamento) e desenhe **canos** até os lotes.
+  A **estação elevatória** renova o alcance.
+- Quanto mais longe da fonte, maior a perda. A produção da eólica depende do vento, e poços dependem do lençol
+  freático. Os botões à esquerda mostram os mapas; carvão e gás poluem as casas próximas.
 - Prédios crescem sozinhos conforme a demanda R/C/I e sobem de nível com a população.
   Sem energia ou água por muito tempo, eles são abandonados.
 - **Orçamento**: ajuste os impostos e peça empréstimos.
