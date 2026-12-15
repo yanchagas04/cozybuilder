@@ -11,7 +11,7 @@
   --I: #e0b33f;
   --radius: 12px;
   --shadow: 0 6px 24px rgba(30, 50, 80, 0.18);
-  font-family: 'Nunito', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif;
   color: var(--ink);
 }
 
@@ -464,4 +464,37 @@ select {
 
 .hidden {
   display: none !important;
+}
+
+#layers {
+  position: fixed;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+#layers button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+#layers button.on {
+  background: var(--panel-strong);
+  box-shadow: 0 0 0 2px var(--good);
+}
+
+.opt:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

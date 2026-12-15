@@ -4,9 +4,19 @@ import { RoadGraph } from '../src/roads/RoadGraph';
 import { ZoneGrid, CELL } from '../src/zoning/ZoneGrid';
 import { targetDemand } from '../src/sim/Demand';
 import { monthlyBudget } from '../src/sim/Economy';
-import { allocateUtilities } from '../src/sim/Utilities';
+import { planGrowth } from '../src/sim/Growth';
+import { allocateUtilities, reserveSpare } from '../src/sim/Utilities';
 
 const free = (x: number, z: number) => ({ kind: 'free' as const, p: { x, z } });
+
+const consumer = (id: number, comp: number, dist: number) => ({
+  id,
+  power: 2,
+  water: 1,
+  powerLink: { comp, dist },
+  waterLink: { comp, dist },
+});
+const producer = (comp: number, power: number, water: number) => ({ powerComp: comp, waterComp: comp, power, water });
 
 describe('bezier', () => {
   it('split preserves points', () => {
@@ -104,23 +114,66 @@ describe('simulation', () => {
     expect(d1.R).toBeLessThan(d0.R);
   });
   it('higher taxes mean more income', () => {
-    const base = { residents: 1000, workersC: 100, workersI: 200, roadUpkeep: 300, serviceUpkeep: 200, loan: null };
+    const base = { residents: 1000, workersC: 100, workersI: 200, roadUpkeep: 300, serviceUpkeep: 200, networkUpkeep: 0, loan: null };
     const lo = monthlyBudget({ ...base, taxes: { R: 5, C: 5, I: 5 } });
     const hi = monthlyBudget({ ...base, taxes: { R: 15, C: 15, I: 15 } });
     expect(hi.income).toBeGreaterThan(lo.income);
     expect(lo.expenses).toBe(500);
   });
   it('utilities only flow within a connected component', () => {
-    const r = allocateUtilities(
-      [
-        { id: 1, comp: 1, power: 2, water: 1 },
-        { id: 2, comp: 1, power: 2, water: 1 },
-        { id: 3, comp: 2, power: 1, water: 1 },
-      ],
-      [{ comp: 1, power: 3, water: 5 }],
-    );
+    const r = allocateUtilities([consumer(1, 1, 0), consumer(2, 1, 0), consumer(3, 2, 0)], [producer(1, 3, 5)]);
     expect(r.served.get(1)).toEqual({ powered: true, watered: true });
     expect(r.served.get(2)).toEqual({ powered: false, watered: true });
     expect(r.served.get(3)).toEqual({ powered: false, watered: false });
+  });
+  it('serve os mais próximos primeiro e cobra a perda da distância', () => {
+    const r = allocateUtilities([consumer(1, 1, 400), consumer(2, 1, 0)], [producer(1, 4, 10)]);
+    expect(r.served.get(2)!.powered).toBe(true);
+    expect(r.served.get(1)!.powered).toBe(false);
+    // 2 MW perto + 2 MW × 1,2 a 400 m
+    expect(r.powerUse).toBeCloseTo(4.4);
+  });
+});
+
+describe('capacidade para crescer', () => {
+  it('a sobra desconta o que falta aos consumidores sem serviço', () => {
+    const r = allocateUtilities([consumer(1, 1, 0), consumer(2, 1, 0)], [producer(1, 3, 10)]);
+    expect(r.spare.power.get(1)).toBeCloseTo(-1);
+    expect(r.spare.water.get(1)).toBeCloseTo(8);
+    const link = { comp: 1, dist: 0 };
+    expect(reserveSpare(r.spare, link, link, 0, 1)).toBe(false);
+  });
+
+  it('planGrowth só usa lotes em que a reserva é aceita', () => {
+    const spare = { power: new Map([[1, 0.3]]), water: new Map([[1, 0.3]]) };
+    const link = { comp: 1, dist: 0 };
+    const cells = Array.from({ length: 20 }, (_, i) => ({
+      key: String(i),
+      segId: 1,
+      x: i,
+      z: 0,
+      rot: 0,
+      depth: 0,
+      zone: 'R' as const,
+      buildingId: null,
+    }));
+    const spawns = planGrowth(
+      cells,
+      { R: 100, C: 0, I: 0 },
+      6,
+      () => 0.9,
+      () => reserveSpare(spare, link, link, 0.3, 0.3),
+    );
+    // só há sobra para um prédio: os dias seguintes não acham lote com reserva
+    expect(spawns).toHaveLength(1);
+    expect(
+      planGrowth(
+        cells,
+        { R: 100, C: 0, I: 0 },
+        6,
+        () => 0.9,
+        () => reserveSpare(spare, link, link, 0.3, 0.3),
+      ),
+    ).toHaveLength(0);
   });
 });

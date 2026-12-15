@@ -34,7 +34,10 @@ export async function translateText(text: string, from: string, to: string): Pro
   const json = (await res.json()) as { responseStatus: number | string; responseData?: { translatedText?: string } };
   const t = json.responseData?.translatedText;
   if (Number(json.responseStatus) !== 200 || !t || /MYMEMORY WARNING/i.test(t)) throw new Error(t || 'translation failed');
-  const decoded = t.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const decoded = t
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&');
   return restore(decoded, tokens) ?? text;
 }
 

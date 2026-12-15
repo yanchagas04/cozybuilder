@@ -83,7 +83,12 @@ export function buildCapGeometry(p: V2, r: number): THREE.BufferGeometry {
   for (let i = 0; i < n; i++) {
     const a0 = (i / n) * Math.PI * 2;
     const a1 = ((i + 1) / n) * Math.PI * 2;
-    gb.tri([p.x, Y_CAP, p.z], [p.x + Math.sin(a0) * r, Y_CAP, p.z + Math.cos(a0) * r], [p.x + Math.sin(a1) * r, Y_CAP, p.z + Math.cos(a1) * r], PALETTE.asphalt);
+    gb.tri(
+      [p.x, Y_CAP, p.z],
+      [p.x + Math.sin(a0) * r, Y_CAP, p.z + Math.cos(a0) * r],
+      [p.x + Math.sin(a1) * r, Y_CAP, p.z + Math.cos(a1) * r],
+      PALETTE.asphalt,
+    );
   }
   return gb.build();
 }

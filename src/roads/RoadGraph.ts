@@ -46,10 +46,7 @@ export interface RoadSeg {
   length: number;
 }
 
-export type Anchor =
-  | { kind: 'free'; p: V2 }
-  | { kind: 'node'; id: number; p: V2 }
-  | { kind: 'seg'; id: number; t: number; p: V2 };
+export type Anchor = { kind: 'free'; p: V2 } | { kind: 'node'; id: number; p: V2 } | { kind: 'seg'; id: number; t: number; p: V2 };
 
 export interface Crossing {
   segId: number;
@@ -217,7 +214,7 @@ export class RoadGraph {
     const samp = sampleCurve(curve, 2);
     for (const p of samp.pts) {
       if (Math.abs(p.x) > MAP_HALF || Math.abs(p.z) > MAP_HALF) return fail('outOfBounds');
-      if (blocker && blocker(p, hwNew)) return fail('blocked');
+      if (blocker?.(p, hwNew)) return fail('blocked');
     }
 
     // ângulo dos cruzamentos
@@ -250,8 +247,7 @@ export class RoadGraph {
       if (t === 1) dir = { x: -dir.x, z: -dir.z };
       if (anc.kind === 'seg') {
         const seg = this.segs.get(anc.id);
-        if (seg && Math.abs(dot(dir, tangentAt(this.curveOf(seg), anc.t))) > Math.cos((25 * Math.PI) / 180))
-          return fail('sharpAngle');
+        if (seg && Math.abs(dot(dir, tangentAt(this.curveOf(seg), anc.t))) > Math.cos((25 * Math.PI) / 180)) return fail('sharpAngle');
         continue;
       }
       if (anc.kind !== 'node') continue;

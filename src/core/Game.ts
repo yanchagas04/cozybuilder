@@ -1,69 +1,49 @@
-import * as THREE from 'three';
-import { LEVEL_POP, SERVICE_DEFS, type ServiceKey, ZONE_DEFS, type ZoneKind } from '../buildings/BuildingDefs';
-import { VARIANTS, serviceObject, zoneGeometry } from '../buildings/BuildingFactory';
+import type * as THREE from 'three';
+import { NETWORK, type Resource, SERVICE_DEFS, type ServiceKey, ZONE_DEFS, type ZoneKind } from '../buildings/BuildingDefs';
+import { VARIANTS } from '../buildings/BuildingFactory';
+import { BuildingRenderer } from '../buildings/BuildingRenderer';
 import { type V2, pointInRect, sampleCurve } from '../math/bezier';
-import { iconMaterial, type IconKind } from '../render/Icons';
-import { MAT } from '../render/materials';
+import { Rng, randomSeed } from '../math/random';
+import { NetworkRenderer } from '../render/NetworkRenderer';
+import { OverlayRenderer } from '../render/OverlayRenderer';
 import { Trees } from '../render/Trees';
 import { MAP_HALF, ROAD_TYPES, RoadGraph, type RoadGraphJSON, type RoadPlan } from '../roads/RoadGraph';
 import { RoadRenderer } from '../roads/RoadRenderer';
-import { type DemandValues, type Taxes, WORKER_RATIO, smoothDemand, targetDemand } from '../sim/Demand';
-import { type Budget, DAYS_PER_MONTH, type Loan, START_MONEY, monthlyBudget, newLoan, LOAN_AMOUNT } from '../sim/Economy';
-import { allocateUtilities } from '../sim/Utilities';
+import { type Building, createBuilding, type NewBuilding } from '../sim/Building';
+import { type Stats, serviceUpkeep, zoneStats } from '../sim/CityStats';
+import { simulateBuildings } from '../sim/Day';
+import { type DemandValues, type Taxes, smoothDemand, targetDemand } from '../sim/Demand';
+import { DIFFICULTIES, type Difficulty } from '../sim/Difficulty';
+import { type Budget, DAYS_PER_MONTH, type Loan, monthlyBudget, newLoan } from '../sim/Economy';
+import { MILESTONES, milestoneFor, unlockMilestone } from '../sim/Milestones';
+import { pipesAlong, polesAlong } from '../sim/AutoNetwork';
+import { planGrowth } from '../sim/Growth';
+import { isLinked, type LinkState, MIN_PIPE, Networks, type NetworksJSON, ResourceGrid, type Station } from '../sim/Network';
+import { PollutionGrid, type Polluter, POLLUTION } from '../sim/Pollution';
+import { MIN_AQUIFER, TerrainMaps } from '../sim/TerrainMaps';
+import { type Producer, reserveSpare } from '../sim/Utilities';
 import { type Cell, type CellMemo, type Zone, ZoneGrid } from '../zoning/ZoneGrid';
 import { ZoneRenderer } from '../zoning/ZoneRenderer';
 import { EventBus } from './EventBus';
 
-export interface Building {
-  id: number;
-  kind: 'zone' | 'service';
-  zone?: ZoneKind;
-  service?: ServiceKey;
-  level: number;
-  variant: number;
-  x: number;
-  z: number;
-  rot: number;
-  occupants: number;
-  powered: boolean;
-  watered: boolean;
-  noServiceDays: number;
-  abandoned: boolean;
-  abandonedDays: number;
-  age: number;
-  cellKey: string | null;
-  comp: number | null;
-  obj: THREE.Object3D;
-  height: number;
-  /** progresso da animação de construção (0..1) */
-  grow: number;
-  icon: THREE.Sprite | null;
-  iconKind: IconKind | null;
-}
-
-export interface Stats {
-  residents: number;
-  capR: number;
-  workers: number;
-  jobsC: number;
-  jobsI: number;
-  workersC: number;
-  workersI: number;
-  powerProd: number;
-  powerUse: number;
-  waterProd: number;
-  waterUse: number;
-}
+export type { Building, Stats };
 
 type GameEvents = {
   toast: { key: string; params?: Record<string, string | number>; kind?: 'info' | 'error' };
   month: Budget;
   changed: null;
+  milestone: number;
 };
 
 export interface SaveData {
-  v: 1;
+  v: 1 | 2;
   graph: RoadGraphJSON;
+  /** ausentes em saves v1 */
+  networks?: NetworksJSON;
+  mapSeed?: number;
+  /** ausentes em saves antigos */
+  difficulty?: Difficulty;
+  milestone?: number;
   cells: CellMemo[];
   buildings: {
     id: number;
@@ -78,6 +58,9 @@ export interface SaveData {
     occupants: number;
     abandoned: boolean;
     noServiceDays: number;
+    /** ausente em saves antigos */
+    abandonedDays?: number;
+    fullOutput?: boolean;
     age: number;
   }[];
   nextBuildingId: number;
@@ -87,6 +70,8 @@ export interface SaveData {
   demand: DemandValues;
   loan: Loan | null;
   trees: number[];
+  /** estado do gerador aleatório; ausente em saves antigos */
+  rng?: number;
   camera?: { x: number; z: number; distance: number; yaw: number; pitch: number };
 }
 
@@ -96,16 +81,34 @@ const DAYS_PER_SEC = [0, 1, 2.5, 6];
 export class Game {
   graph = new RoadGraph();
   zones = new ZoneGrid();
+  networks = new Networks();
+  pollution = new PollutionGrid();
+  maps: TerrainMaps;
   buildings = new Map<number, Building>();
   nextBuildingId = 1;
 
-  money = START_MONEY;
+  difficulty: Difficulty = 'normal';
+  /** índice do maior marco de população já atingido */
+  milestone = 0;
+  money = DIFFICULTIES.normal.startMoney;
   day = 0;
   speed = 1;
   taxes: Taxes = { R: 10, C: 10, I: 10 };
   demand: DemandValues = { R: 75, C: 15, I: 30 };
   loan: Loan | null = null;
-  stats: Stats = { residents: 0, capR: 0, workers: 0, jobsC: 0, jobsI: 0, workersC: 0, workersI: 0, powerProd: 0, powerUse: 0, waterProd: 0, waterUse: 0 };
+  stats: Stats = {
+    residents: 0,
+    capR: 0,
+    workers: 0,
+    jobsC: 0,
+    jobsI: 0,
+    workersC: 0,
+    workersI: 0,
+    powerProd: 0,
+    powerUse: 0,
+    waterProd: 0,
+    waterUse: 0,
+  };
   budget: Budget;
   lastMonth: Budget | null = null;
 
@@ -114,17 +117,29 @@ export class Game {
   readonly roadView: RoadRenderer;
   readonly zoneView: ZoneRenderer;
   readonly trees: Trees;
-  private buildingGroup = new THREE.Group();
-  private iconGroup = new THREE.Group();
-  private nodeComp = new Map<number, number>();
-  private compVersion = -1;
+  readonly networkView: NetworkRenderer;
+  readonly overlayView: OverlayRenderer;
+  private readonly buildingView: BuildingRenderer;
+  private rng: Rng;
+  private grids: Record<Resource, ResourceGrid> | null = null;
+  private gridsVersion = -1;
+  private lotLinks = new Map<string, [LinkState, LinkState]>();
+  /** dia do último aviso de que faltam energia/água para crescer */
+  private warnedDay = -Infinity;
   private acc = 0;
 
-  constructor(public scene: THREE.Scene) {
+  constructor(
+    public scene: THREE.Scene,
+    seed = randomSeed(),
+  ) {
+    this.rng = new Rng(seed);
+    this.maps = new TerrainMaps(seed);
     this.roadView = new RoadRenderer(scene);
     this.zoneView = new ZoneRenderer(scene);
     this.trees = new Trees(scene);
-    scene.add(this.buildingGroup, this.iconGroup);
+    this.buildingView = new BuildingRenderer(scene);
+    this.networkView = new NetworkRenderer(scene);
+    this.overlayView = new OverlayRenderer(scene);
     this.budget = this.computeBudget();
   }
 
@@ -144,32 +159,167 @@ export class Game {
     this.events.emit('toast', { key, params, kind });
   }
 
+  /** Preço de construção já ajustado pela dificuldade. */
+  price(base: number): number {
+    return Math.round(base * DIFFICULTIES[this.difficulty].cost);
+  }
+
+  get sandbox(): boolean {
+    return DIFFICULTIES[this.difficulty].free;
+  }
+
+  canAfford(cost: number): boolean {
+    return this.sandbox || cost <= 0 || this.money >= cost;
+  }
+
+  /** Paga um preço (já ajustado). No sandbox não desconta nada. */
   spend(cost: number): boolean {
-    if (cost > 0 && this.money < cost) {
+    if (!this.canAfford(cost)) {
       this.toast('noMoney', undefined, 'error');
       return false;
     }
-    this.money -= cost;
+    if (!this.sandbox) this.money -= cost;
     return true;
   }
 
-  private ensureComponents(): void {
-    if (this.compVersion === this.graph.version) return;
-    this.nodeComp = this.graph.components();
-    this.compVersion = this.graph.version;
-    for (const b of this.buildings.values()) b.comp = this.compOf(b);
+  /** Devolve metade do que foi pago por uma construção demolida. */
+  private refund(base: number): void {
+    if (!this.sandbox) this.money += Math.round(this.price(base) * 0.5);
   }
 
-  private compOf(b: Building): number | null {
-    if (b.kind === 'zone') {
-      const cell = b.cellKey ? this.zones.cells.get(b.cellKey) : undefined;
-      if (!cell) return null;
-      const seg = this.graph.segs.get(cell.segId);
-      return seg ? (this.nodeComp.get(seg.a) ?? null) : null;
+  isUnlocked(key: ServiceKey): boolean {
+    return this.sandbox || this.milestone >= unlockMilestone(key);
+  }
+
+  get loanAmount(): number {
+    return MILESTONES[this.milestone].loan;
+  }
+
+  private checkMilestones(): void {
+    const reached = milestoneFor(this.stats.residents);
+    while (this.milestone < reached) {
+      this.milestone++;
+      const m = MILESTONES[this.milestone];
+      if (!this.sandbox) this.money += m.bonus;
+      this.events.emit('milestone', this.milestone);
     }
-    const d = SERVICE_DEFS[b.service!];
-    const s = this.graph.findSegNear({ x: b.x, z: b.z }, Math.max(d.w, d.d) / 2 + 20);
-    return s ? (this.nodeComp.get(s.seg.a) ?? null) : null;
+  }
+
+  // ------------------------------------------------------------------ redes
+
+  private stations(): Station[] {
+    const out: Station[] = [];
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service') continue;
+      const d = SERVICE_DEFS[b.service!];
+      out.push({ id: b.id, resource: d.resource, x: b.x, z: b.z, w: d.w, d: d.d, rot: b.rot, extender: !!d.extender });
+    }
+    return out;
+  }
+
+  /** Recalcula distâncias e ligações quando postes, canos, estações ou lotes mudam. */
+  private ensureGrids(): Record<Resource, ResourceGrid> {
+    if (this.grids && this.gridsVersion === this.networks.version) return this.grids;
+    const stations = this.stations();
+    this.grids = {
+      power: new ResourceGrid(this.networks, 'power', stations),
+      water: new ResourceGrid(this.networks, 'water', stations),
+    };
+    this.gridsVersion = this.networks.version;
+    this.lotLinks.clear();
+    for (const b of this.buildings.values()) this.linkBuilding(b, this.grids);
+    this.overlayView.dirty();
+    return this.grids;
+  }
+
+  private linkBuilding(b: Building, grids: Record<Resource, ResourceGrid>): void {
+    if (b.kind !== 'zone') return;
+    b.powerLink = grids.power.linkAt(b);
+    b.waterLink = grids.water.linkAt(b);
+  }
+
+  private invalidateGrids(): void {
+    this.grids = null;
+  }
+
+  /** Como um lote é atendido pelas redes: [energia, água]. */
+  lotLink(cell: Cell): [LinkState, LinkState] {
+    const grids = this.ensureGrids();
+    let links = this.lotLinks.get(cell.key);
+    if (!links) {
+      links = [grids.power.linkAt(cell), grids.water.linkAt(cell)];
+      this.lotLinks.set(cell.key, links);
+    }
+    return links;
+  }
+
+  /** Produção real de uma fonte, já considerando vento ou lençol freático (exceto com `fullOutput`). */
+  productionOf(key: ServiceKey, x: number, z: number, fullOutput = false): { power: number; water: number; factor: number } {
+    const d = SERVICE_DEFS[key];
+    const terrain = fullOutput ? undefined : d.terrain;
+    const factor = terrain === 'wind' ? this.maps.wind(x, z) : terrain === 'aquifer' ? this.maps.aquifer(x, z) : 1;
+    return { power: d.power * factor, water: d.water * factor, factor };
+  }
+
+  private producers(): Producer[] {
+    const grids = this.ensureGrids();
+    const out: Producer[] = [];
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service' || SERVICE_DEFS[b.service!].extender) continue;
+      const { power, water } = this.productionOf(b.service!, b.x, b.z, b.fullOutput);
+      out.push({ power, water, powerComp: grids.power.stationComp(b.id), waterComp: grids.water.stationComp(b.id) });
+    }
+    return out;
+  }
+
+  updatePollution(): void {
+    const sources: Polluter[] = [];
+    for (const b of this.buildings.values()) {
+      if (b.kind === 'service') {
+        const p = SERVICE_DEFS[b.service!].pollution;
+        if (p) sources.push({ x: b.x, z: b.z, ...p });
+      } else if (b.zone === 'I' && !b.abandoned) sources.push({ x: b.x, z: b.z, ...POLLUTION.industry });
+    }
+    this.pollution.update(sources);
+  }
+
+  /** Coloca um poste; devolve `false` se não puder. Um poste já existente no ponto é reaproveitado. */
+  buildPole(p: V2): boolean {
+    if (this.networks.poleAt(p)) return true;
+    if (Math.abs(p.x) > MAP_HALF || Math.abs(p.z) > MAP_HALF || this.serviceBlocked(p, 0.3)) return false;
+    if (!this.spend(this.price(NETWORK.poleCost))) return false;
+    this.networks.addPole(p);
+    this.trees.clear(p, 3);
+    this.events.emit('changed', null);
+    return true;
+  }
+
+  removePole(id: number): void {
+    if (!this.networks.removePole(id)) return;
+    this.refund(NETWORK.poleCost);
+    this.events.emit('changed', null);
+  }
+
+  pipeCost(a: V2, b: V2): number {
+    return this.price(Math.hypot(b.x - a.x, b.z - a.z) * NETWORK.pipeCostPerM);
+  }
+
+  buildPipe(from: V2, to: V2): boolean {
+    const [a, b] = [this.networks.snapPipe(from), this.networks.snapPipe(to)];
+    if (Math.hypot(b.x - a.x, b.z - a.z) < MIN_PIPE) return false;
+    if ([a, b].some((p) => Math.abs(p.x) > MAP_HALF || Math.abs(p.z) > MAP_HALF)) return false;
+    if (!this.spend(this.pipeCost(a, b))) return false;
+    this.networks.addPipe(a, b);
+    this.events.emit('changed', null);
+    return true;
+  }
+
+  removePipe(id: number): void {
+    const e = this.networks.pipes.get(id);
+    if (!e) return;
+    this.refund(this.networks.pipeLength(e) * NETWORK.pipeCostPerM);
+    this.networks.removePipe(id);
+    this.events.emit('changed', null);
   }
 
   /** Reconstrói zonas e visuais depois que estradas ou serviços mudam. */
@@ -189,15 +339,12 @@ export class Game {
         b.x = cell.x;
         b.z = cell.z;
         b.rot = cell.rot;
-        b.obj.position.set(b.x, 0, b.z);
-        b.obj.rotation.y = b.rot;
-        b.icon?.position.set(b.x, b.height + 3, b.z);
+        this.buildingView.move(b);
       }
     }
     this.roadView.sync(this.graph);
     this.zoneView.dirty();
-    this.compVersion = -1;
-    this.ensureComponents();
+    this.invalidateGrids();
     this.events.emit('changed', null);
   }
 
@@ -205,7 +352,7 @@ export class Game {
 
   buildRoad(plan: RoadPlan): boolean {
     if (!plan.valid) return false;
-    if (!this.spend(plan.cost)) return false;
+    if (!this.spend(this.price(plan.cost))) return false;
     const created = this.graph.commit(plan);
     for (const id of created) {
       const seg = this.graph.segs.get(id)!;
@@ -220,7 +367,7 @@ export class Game {
   bulldozeSeg(id: number): void {
     const seg = this.graph.segs.get(id);
     if (!seg) return;
-    this.money += Math.round(seg.length * ROAD_TYPES[seg.type].costPerM * 0.5);
+    this.refund(seg.length * ROAD_TYPES[seg.type].costPerM);
     this.graph.removeSeg(id);
     this.refreshLayout();
   }
@@ -247,66 +394,18 @@ export class Game {
 
   // ------------------------------------------------------------------ prédios
 
-  private makeBuilding(partial: Partial<Building> & Pick<Building, 'kind' | 'x' | 'z' | 'rot' | 'level' | 'variant'>): Building {
-    const b: Building = {
-      id: partial.id ?? this.nextBuildingId++,
-      occupants: 0,
-      powered: false,
-      watered: false,
-      noServiceDays: 0,
-      abandoned: false,
-      abandonedDays: 0,
-      age: 0,
-      cellKey: null,
-      comp: null,
-      grow: 0,
-      height: 10,
-      icon: null,
-      iconKind: null,
-      obj: new THREE.Group(),
-      ...partial,
-    };
+  private addBuilding(init: Omit<NewBuilding, 'id'> & { id?: number }, animate: boolean): Building {
+    const b = createBuilding({ ...init, id: init.id ?? this.nextBuildingId });
     this.nextBuildingId = Math.max(this.nextBuildingId, b.id + 1);
-    this.buildMesh(b);
     this.buildings.set(b.id, b);
+    this.buildingView.add(b, animate);
     return b;
   }
 
-  private buildMesh(b: Building): void {
-    if (b.obj.parent) this.buildingGroup.remove(b.obj);
-    let obj: THREE.Object3D;
-    if (b.kind === 'zone') {
-      const geo = zoneGeometry(b.zone!, b.level, b.variant);
-      const mesh = new THREE.Mesh(geo, b.abandoned ? MAT.abandoned : MAT.vertex);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      obj = mesh;
-      b.height = geo.boundingBox!.max.y;
-    } else {
-      obj = serviceObject(b.service!);
-      b.height = new THREE.Box3().setFromObject(obj).max.y;
-    }
-    obj.position.set(b.x, 0, b.z);
-    obj.rotation.y = b.rot;
-    obj.userData.buildingId = b.id;
-    obj.traverse((o) => (o.userData.buildingId = b.id));
-    b.obj = obj;
-    this.buildingGroup.add(obj);
-  }
-
-  private spawnZoneBuilding(cell: Cell, zone: ZoneKind): void {
-    const b = this.makeBuilding({
-      kind: 'zone',
-      zone,
-      level: 1,
-      variant: Math.floor(Math.random() * VARIANTS),
-      x: cell.x,
-      z: cell.z,
-      rot: cell.rot,
-      cellKey: cell.key,
-    });
+  private spawnZoneBuilding(cell: Cell, zone: ZoneKind, variant: number): void {
+    const b = this.addBuilding({ kind: 'zone', zone, level: 1, variant, x: cell.x, z: cell.z, rot: cell.rot, cellKey: cell.key }, true);
     cell.buildingId = b.id;
-    b.comp = this.compOf(b);
+    this.linkBuilding(b, this.ensureGrids());
     this.trees.clear(cell, 6);
     this.zones.version++;
   }
@@ -314,49 +413,38 @@ export class Game {
   removeBuilding(id: number, refund: boolean): void {
     const b = this.buildings.get(id);
     if (!b) return;
-    this.buildingGroup.remove(b.obj);
-    if (b.icon) this.iconGroup.remove(b.icon);
+    this.buildingView.remove(id);
     this.buildings.delete(id);
     if (b.cellKey) {
       const cell = this.zones.cells.get(b.cellKey);
       if (cell && cell.buildingId === id) cell.buildingId = null;
       this.zones.version++;
     }
-    if (b.kind === 'service' && refund) this.money += Math.round(SERVICE_DEFS[b.service!].cost * 0.5);
+    if (b.kind === 'service' && refund) this.refund(SERVICE_DEFS[b.service!].cost);
   }
 
   bulldozeBuilding(id: number): void {
     const b = this.buildings.get(id);
     if (!b) return;
     this.removeBuilding(id, true);
-    if (b.kind === 'service') this.refreshLayout();
+    if (b.kind === 'service') {
+      this.refreshLayout();
+      this.updatePollution();
+    }
     this.events.emit('changed', null);
   }
 
   pickBuilding(ray: THREE.Raycaster): number | null {
-    const hit = ray.intersectObjects(this.buildingGroup.children, true)[0];
-    return hit ? (hit.object.userData.buildingId ?? null) : null;
+    return this.buildingView.pick(ray);
   }
 
-  private highlighted: number | null = null;
-
   highlightBuilding(id: number | null): void {
-    if (id === this.highlighted) return;
-    const restore = this.highlighted !== null ? this.buildings.get(this.highlighted) : undefined;
-    if (restore)
-      restore.obj.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.material = restore.abandoned ? MAT.abandoned : MAT.vertex;
-      });
-    this.highlighted = id;
-    const b = id !== null ? this.buildings.get(id) : undefined;
-    if (b)
-      b.obj.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.material = MAT.highlight;
-      });
+    this.buildingView.highlight(id);
   }
 
   validateService(key: ServiceKey, x: number, z: number, rot: number): string | null {
     const d = SERVICE_DEFS[key];
+    if (!this.isUnlocked(key)) return 'locked';
     const pts: V2[] = [];
     const c = Math.cos(rot);
     const s = Math.sin(rot);
@@ -370,8 +458,13 @@ export class Game {
       if (this.graph.clearance(p) < 0.5) return 'blocked';
       if (this.serviceBlocked(p, 0.5)) return 'blocked';
     }
+    for (const n of this.networks.poles.values()) if (pointInRect(n, x, z, d.w / 2, d.d / 2, rot, 0.3)) return 'blocked';
+    if (d.terrain === 'aquifer' && this.maps.aquifer(x, z) < MIN_AQUIFER) return 'noAquifer';
+    if (d.awayFromHomes) {
+      for (const c of this.zones.cells.values()) if (c.zone === 'R' && Math.hypot(c.x - x, c.z - z) < d.awayFromHomes) return 'nearHomes';
+    }
     if (this.graph.clearance({ x, z }, 80) - Math.max(d.w, d.d) / 2 > 14) return 'needRoad';
-    if (this.money < d.cost) return 'noMoney';
+    if (!this.canAfford(this.price(d.cost))) return 'noMoney';
     return null;
   }
 
@@ -382,30 +475,24 @@ export class Game {
       return false;
     }
     const d = SERVICE_DEFS[key];
-    this.spend(d.cost);
-    const b = this.makeBuilding({ kind: 'service', service: key, level: 1, variant: 0, x, z, rot });
-    b.grow = 0;
+    this.spend(this.price(d.cost));
+    this.addBuilding({ kind: 'service', service: key, level: 1, variant: 0, x, z, rot }, true);
     this.trees.clear({ x, z }, Math.max(d.w, d.d) / 2 + 3);
     this.refreshLayout();
+    this.updatePollution();
     return true;
   }
 
   // ------------------------------------------------------------------ simulação
 
   update(dt: number): void {
-    // animações
-    for (const b of this.buildings.values()) {
-      if (b.grow < 1) {
-        b.grow = Math.min(1, b.grow + dt * 1.2);
-        const e = 1 - Math.pow(1 - b.grow, 3);
-        b.obj.scale.set(1, Math.max(0.02, e), 1);
-      }
-      if (b.kind === 'service' && this.speed > 0)
-        for (const sp of b.obj.userData.spin ?? []) (sp as THREE.Object3D).rotation.z += dt * 2.2;
-    }
+    this.buildingView.animate(dt, this.speed > 0);
 
     this.roadView.sync(this.graph);
     this.zoneView.sync(this.zones);
+    this.networkView.sync(this.networks);
+    if (this.overlayView.needsGrids) this.ensureGrids();
+    this.overlayView.sync(this);
 
     // tempo
     const dps = DAYS_PER_SEC[this.speed] ?? 0;
@@ -421,29 +508,7 @@ export class Game {
   }
 
   private computeStats(): void {
-    const st = this.stats;
-    st.residents = st.capR = st.jobsC = st.jobsI = st.workersC = st.workersI = 0;
-    for (const b of this.buildings.values()) {
-      if (b.kind !== 'zone' || b.abandoned) continue;
-      const cap = ZONE_DEFS[b.zone!][b.level - 1].capacity;
-      if (b.zone === 'R') {
-        st.capR += cap;
-        st.residents += b.occupants;
-      } else if (b.zone === 'C') {
-        st.jobsC += cap;
-        st.workersC += b.occupants;
-      } else {
-        st.jobsI += cap;
-        st.workersI += b.occupants;
-      }
-    }
-    st.workers = st.residents * WORKER_RATIO;
-  }
-
-  private serviceUpkeep(): number {
-    let u = 0;
-    for (const b of this.buildings.values()) if (b.kind === 'service') u += SERVICE_DEFS[b.service!].upkeep;
-    return u;
+    Object.assign(this.stats, zoneStats(this.buildings.values()));
   }
 
   computeBudget(): Budget {
@@ -454,127 +519,69 @@ export class Game {
       workersC: this.stats.workersC,
       workersI: this.stats.workersI,
       roadUpkeep: roads,
-      serviceUpkeep: this.serviceUpkeep(),
+      serviceUpkeep: serviceUpkeep(this.buildings.values()),
+      networkUpkeep: this.networks.upkeep(),
       loan: this.loan,
       taxes: this.taxes,
+      incomeFactor: DIFFICULTIES[this.difficulty].income,
+      costFactor: DIFFICULTIES[this.difficulty].cost,
     });
   }
 
-  private simDay(): void {
+  /** Avança um dia. `update()` chama conforme a velocidade; também usado nos testes. */
+  simDay(): void {
     this.day++;
-    this.ensureComponents();
+    this.ensureGrids();
+    this.updatePollution();
 
-    // energia e água
-    const consumers = [];
-    const producers = [];
-    for (const b of this.buildings.values()) {
-      if (b.kind === 'service') {
-        const d = SERVICE_DEFS[b.service!];
-        producers.push({ comp: b.comp, power: d.power, water: d.water });
-      } else if (!b.abandoned) {
-        const d = ZONE_DEFS[b.zone!][b.level - 1];
-        consumers.push({ id: b.id, comp: b.comp, power: d.power, water: d.water });
-      }
+    const buildings = [...this.buildings.values()];
+    const pollutionAt = (p: V2) => this.pollution.at(p.x, p.z);
+    const { utilities, changes, spare } = simulateBuildings(buildings, this.producers(), pollutionAt, this.rng.next);
+    Object.assign(this.stats, utilities);
+    for (const { building, change } of changes) {
+      if (change === 'expired') this.removeBuilding(building.id, false);
+      else this.buildingView.rebuild(building.id, change === 'upgraded');
     }
-    const util = allocateUtilities(consumers, producers);
-    Object.assign(this.stats, {
-      powerProd: util.powerProd,
-      powerUse: util.powerUse,
-      waterProd: util.waterProd,
-      waterUse: util.waterUse,
-    });
+    for (const b of buildings) if (b.kind === 'zone') this.buildingView.updateIcon(b);
 
-    this.computeStats();
-    const workers = this.stats.residents * WORKER_RATIO;
-    const jobs = this.stats.jobsC + this.stats.jobsI;
-    const employRate = jobs > 0 ? Math.min(1, workers / jobs) : 0;
-
-    for (const b of [...this.buildings.values()]) {
-      if (b.kind !== 'zone') continue;
-      b.age++;
-      const def = ZONE_DEFS[b.zone!][b.level - 1];
-      const s = util.served.get(b.id);
-      b.powered = !!s?.powered;
-      b.watered = !!s?.watered;
-      const ok = b.powered && b.watered;
-      if (b.abandoned) {
-        b.abandonedDays++;
-        if (ok && b.abandonedDays > 5) {
-          b.abandoned = false;
-          b.noServiceDays = 0;
-          this.buildMesh(b);
-        } else if (b.abandonedDays > 120) {
-          this.removeBuilding(b.id, false);
-          continue;
-        }
-      } else if (ok) {
-        b.noServiceDays = 0;
-        const target = b.zone === 'R' ? def.capacity : def.capacity * employRate;
-        const step = Math.max(1, def.capacity * 0.15);
-        b.occupants += Math.sign(target - b.occupants) * Math.min(step, Math.abs(target - b.occupants));
-        // evolução de nível
-        if (b.level < 3 && b.age > 40 && b.occupants >= def.capacity * 0.9 && this.stats.residents >= LEVEL_POP[b.level] && Math.random() < 0.015) {
-          b.level++;
-          b.grow = 0;
-          this.buildMesh(b);
-        }
-      } else {
-        b.noServiceDays++;
-        b.occupants = Math.max(0, b.occupants - def.capacity * 0.1);
-        if (b.noServiceDays > 90) {
-          b.abandoned = true;
-          b.abandonedDays = 0;
-          b.occupants = 0;
-          this.buildMesh(b);
-        }
-      }
-      this.updateIcon(b);
+    let blocked = false;
+    const reserve = (cell: Cell, zone: ZoneKind): boolean => {
+      if (zone === 'R' && !this.acceptsHome(cell)) return false;
+      const links = this.lotLink(cell).map((l) => (isLinked(l) ? l : null));
+      const { power, water } = ZONE_DEFS[zone][0];
+      const ok = reserveSpare(spare, links[0], links[1], power, water);
+      blocked ||= !ok;
+      return ok;
+    };
+    const spawns = planGrowth(this.zones.cells.values(), this.demand, VARIANTS, this.rng.next, reserve);
+    for (const s of spawns) this.spawnZoneBuilding(s.cell, s.zone, s.variant);
+    if (blocked && !spawns.length && this.day - this.warnedDay >= DAYS_PER_MONTH) {
+      this.warnedDay = this.day;
+      this.toast('needUtilities', undefined, 'error');
     }
-
-    this.growth();
     this.computeStats();
+    this.checkMilestones();
     this.demand = smoothDemand(this.demand, targetDemand(this.stats, this.taxes));
     this.budget = this.computeBudget();
 
     if (this.day % DAYS_PER_MONTH === 0) this.endOfMonth();
   }
 
-  private growth(): void {
-    const empty: Record<ZoneKind, Cell[]> = { R: [], C: [], I: [] };
-    for (const c of this.zones.cells.values()) if (c.zone !== 'none' && c.buildingId === null) empty[c.zone].push(c);
-    for (const z of ['R', 'C', 'I'] as ZoneKind[]) {
-      const d = this.demand[z];
-      const list = empty[z];
-      if (d < 8 || !list.length) continue;
-      const n = Math.min(list.length, 3, Math.floor(d / 45 + Math.random()));
-      for (let k = 0; k < n; k++) {
-        const i = Math.floor(Math.random() * list.length);
-        const cell = list[i];
-        list[i] = list[list.length - 1];
-        list.pop();
-        this.spawnZoneBuilding(cell, z);
-      }
+  /** Poluição e usina nuclear por perto afastam moradores de um lote vazio. */
+  private acceptsHome(cell: Cell): boolean {
+    const pollution = this.pollution.at(cell.x, cell.z);
+    if (pollution >= POLLUTION.severe || (pollution > 0 && this.rng.next() < pollution)) return false;
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service') continue;
+      const away = SERVICE_DEFS[b.service!].awayFromHomes;
+      if (away && Math.hypot(cell.x - b.x, cell.z - b.z) < away) return false;
     }
-  }
-
-  private updateIcon(b: Building): void {
-    const kind: IconKind | null = b.abandoned ? 'abandoned' : !b.powered ? 'power' : !b.watered ? 'water' : null;
-    if (kind === b.iconKind) return;
-    if (b.icon) this.iconGroup.remove(b.icon);
-    b.icon = null;
-    b.iconKind = kind;
-    if (!kind) return;
-    const sp = new THREE.Sprite(iconMaterial(kind));
-    sp.scale.set(3.2, 3.2, 1);
-    sp.position.set(b.x, b.height + 3, b.z);
-    sp.renderOrder = 10;
-    b.icon = sp;
-    this.iconGroup.add(sp);
+    return true;
   }
 
   private endOfMonth(): void {
     const bud = this.computeBudget();
-    this.money += bud.balance;
+    if (!this.sandbox) this.money += bud.balance;
     if (this.loan) {
       this.loan.remaining -= bud.loan;
       if (this.loan.remaining <= 0.5) {
@@ -588,8 +595,8 @@ export class Game {
 
   takeLoan(): void {
     if (this.loan) return;
-    this.loan = newLoan();
-    this.money += LOAN_AMOUNT;
+    this.loan = newLoan(this.loanAmount);
+    this.money += this.loanAmount;
     this.budget = this.computeBudget();
   }
 
@@ -621,8 +628,12 @@ export class Game {
 
   serialize(): SaveData {
     return {
-      v: 1,
+      v: 2,
       graph: this.graph.toJSON(),
+      networks: this.networks.toJSON(),
+      mapSeed: this.maps.seed,
+      difficulty: this.difficulty,
+      milestone: this.milestone,
       cells: this.zones.memo(),
       buildings: [...this.buildings.values()].map((b) => ({
         id: b.id,
@@ -637,6 +648,8 @@ export class Game {
         occupants: b.occupants,
         abandoned: b.abandoned,
         noServiceDays: b.noServiceDays,
+        abandonedDays: b.abandonedDays,
+        fullOutput: b.fullOutput,
         age: b.age,
       })),
       nextBuildingId: this.nextBuildingId,
@@ -646,6 +659,7 @@ export class Game {
       demand: { ...this.demand },
       loan: this.loan ? { ...this.loan } : null,
       trees: this.trees.removedIndices(),
+      rng: this.rng.state,
     };
   }
 
@@ -653,41 +667,82 @@ export class Game {
     for (const id of [...this.buildings.keys()]) this.removeBuilding(id, false);
     this.graph = new RoadGraph();
     this.zones = new ZoneGrid();
+    this.networks = new Networks();
+    this.gridsVersion = -1;
+    this.invalidateGrids();
+    this.overlayView.dirty();
+    this.networkView.dirty();
     this.trees.restoreAll();
+    this.warnedDay = -Infinity;
   }
 
   load(s: SaveData): void {
     this.clear();
     this.graph.load(s.graph);
-    for (const b of s.buildings) {
-      const nb = this.makeBuilding({ ...b, grow: 1 });
-      nb.obj.scale.set(1, 1, 1);
-    }
+    this.maps = new TerrainMaps(s.mapSeed ?? s.rng ?? randomSeed());
+    if (s.networks) this.networks.load(s.networks);
+    for (const b of s.buildings) this.addBuilding(b, false);
     this.nextBuildingId = s.nextBuildingId;
+    this.difficulty = s.difficulty ?? 'normal';
     this.money = s.money;
     this.day = s.day;
     this.taxes = { ...s.taxes };
     this.demand = { ...s.demand };
+    this.rng = new Rng(s.rng ?? randomSeed());
     this.loan = s.loan ? { ...s.loan } : null;
     this.trees.removeIndices(s.trees);
     this.refreshLayout(s.cells);
     // prédios zoneados sem lote (não deveria ocorrer) são removidos
     for (const b of [...this.buildings.values()]) if (b.kind === 'zone' && !b.cellKey) this.removeBuilding(b.id, false);
+    if (s.v === 1) this.migrateNetworks();
+    this.invalidateGrids();
+    this.updatePollution();
     this.computeStats();
+    // saves sem marco registrado: deduz da população, sem pagar bônus
+    this.milestone = s.milestone ?? milestoneFor(this.stats.residents);
     this.budget = this.computeBudget();
     this.zoneView.dirty();
   }
 
-  reset(): void {
+  /**
+   * Saves v1 distribuíam energia e água pelas ruas: cria, sem custo, postes e canos ao longo das ruas
+   * ligadas a alguma fonte daquele recurso, para a cidade não apagar.
+   */
+  private migrateNetworks(): void {
+    const comps = this.graph.components();
+    const supplied: Record<Resource, Set<number>> = { power: new Set(), water: new Set() };
+    for (const b of this.buildings.values()) {
+      if (b.kind !== 'service') continue;
+      const d = SERVICE_DEFS[b.service!];
+      if (d.terrain) b.fullOutput = true;
+      const near = this.graph.findSegNear({ x: b.x, z: b.z }, Math.max(d.w, d.d) / 2 + 20);
+      const comp = near ? comps.get(near.seg.a) : undefined;
+      if (comp !== undefined) supplied[d.resource].add(comp);
+    }
+    for (const seg of this.graph.segs.values()) {
+      const comp = comps.get(seg.a)!;
+      if (supplied.power.has(comp))
+        for (const p of polesAlong(this.graph, seg)) if (!this.networks.poleAt(p) && !this.serviceBlocked(p, 0.3)) this.networks.addPole(p);
+      if (supplied.water.has(comp)) for (const [a, b] of pipesAlong(this.graph, seg)) this.networks.addPipe(a, b);
+    }
+    if (supplied.power.size || supplied.water.size) this.toast('migrated');
+  }
+
+  reset(difficulty: Difficulty = this.difficulty, seed = randomSeed()): void {
     this.clear();
-    this.money = START_MONEY;
+    this.difficulty = difficulty;
+    this.milestone = 0;
+    this.money = DIFFICULTIES[difficulty].startMoney;
     this.day = 0;
     this.taxes = { R: 10, C: 10, I: 10 };
     this.demand = { R: 75, C: 15, I: 30 };
     this.loan = null;
     this.lastMonth = null;
+    this.rng = new Rng(seed);
+    this.maps = new TerrainMaps(seed);
     this.nextBuildingId = 1;
     this.refreshLayout([]);
+    this.updatePollution();
     this.computeStats();
     this.budget = this.computeBudget();
   }

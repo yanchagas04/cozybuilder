@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { Game } from '../core/Game';
+import type { OverlayKind } from '../render/OverlayRenderer';
 import type { V2 } from '../math/bezier';
 
 export interface ToolContext {
@@ -16,6 +17,10 @@ export interface Tool {
   hint: string;
   /** mostra a grade de zonas vazias */
   showGrid: boolean;
+  /** mapa de calor exibido enquanto a ferramenta está ativa */
+  overlay?: OverlayKind;
+  /** mostra os canos (vista subterrânea) */
+  underground?: boolean;
   activate?(): void;
   deactivate?(): void;
   move(p: V2, e: PointerEvent): void;

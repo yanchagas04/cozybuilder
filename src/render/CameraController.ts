@@ -12,18 +12,25 @@ export class CameraController {
   /** true se o último clique direito foi usado para girar (não deve cancelar ferramentas) */
   rightDragged = false;
 
-  constructor(private cam: THREE.PerspectiveCamera, el: HTMLElement) {
+  constructor(
+    private cam: THREE.PerspectiveCamera,
+    el: HTMLElement,
+  ) {
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
       this.keys.add(e.key.toLowerCase());
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
-    el.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      this.distance *= Math.pow(1.0012, e.deltaY);
-      this.distance = THREE.MathUtils.clamp(this.distance, 30, 900);
-    }, { passive: false });
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.distance *= 1.0012 ** e.deltaY;
+        this.distance = THREE.MathUtils.clamp(this.distance, 30, 900);
+      },
+      { passive: false },
+    );
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
       if (e.button === 1 || e.button === 2) {

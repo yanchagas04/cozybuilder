@@ -16,6 +16,6 @@ const src = JSON.parse(readFileSync(join(dir, 'en.json'), 'utf8'));
 for (const lang of langs) {
   process.stdout.write(`${lang}: `);
   const { dict, failed } = await translateDict(src, 'en', lang, (d, t) => process.stdout.write(`\r${lang}: ${d}/${t}`));
-  writeFileSync(join(dir, `${lang}.json`), JSON.stringify(dict, null, 2) + '\n');
+  writeFileSync(join(dir, `${lang}.json`), `${JSON.stringify(dict, null, 2)}\n`);
   console.log(`\n${lang}: salvo (${failed} falhas mantidas em inglês)`);
 }

@@ -6,8 +6,11 @@ import { initialLanguage, setLanguage, t } from './i18n/i18n';
 import type { V2 } from './math/bezier';
 import { CameraController } from './render/CameraController';
 import { SceneManager } from './render/SceneManager';
+import type { OverlayKind } from './render/OverlayRenderer';
 import { createTerrain } from './render/Terrain';
 import { BulldozeTool, InspectTool } from './tools/BulldozeTool';
+import { PipeTool } from './tools/PipeTool';
+import { PoleTool } from './tools/PoleTool';
 import { RoadTool } from './tools/RoadTool';
 import { ServiceTool } from './tools/ServiceTool';
 import type { Tool, ToolContext } from './tools/Tool';
@@ -38,7 +41,13 @@ const ui = new UI(game, {
   road: (type, mode) => setTool(new RoadTool(ctx, type, mode)),
   zone: (z) => setTool(new ZoneTool(ctx, z)),
   service: (k) => setTool(new ServiceTool(ctx, k)),
-  bulldoze: () => setTool(new BulldozeTool(ctx)),
+  poles: () => setTool(new PoleTool(ctx)),
+  pipes: () => setTool(new PipeTool(ctx)),
+  bulldoze: (pipesOnly) => setTool(new BulldozeTool(ctx, pipesOnly)),
+  layer: (kind) => {
+    layer = kind;
+    applyViews();
+  },
   inspect: () => setTool(new InspectTool(ctx)),
   save: () => {
     saveGame(game, cameraState());
@@ -55,10 +64,11 @@ const ui = new UI(game, {
     if (!s) return game.toast('importError', undefined, 'error');
     loadData(s);
   },
-  newGame: () => {
-    game.reset();
+  newGame: (difficulty) => {
+    game.reset(difficulty);
     ui.closePanel();
     ui.openCategory(null);
+    ui.refresh();
   },
 });
 
@@ -71,6 +81,13 @@ const ctx: ToolContext = {
 };
 
 let tool: Tool = new InspectTool(ctx);
+/** mapa de calor escolhido pelo jogador (o da ferramenta tem prioridade) */
+let layer: OverlayKind | null = null;
+
+function applyViews(): void {
+  game.overlayView.kind = tool.overlay ?? layer;
+  game.networkView.underground = !!tool.underground;
+}
 
 function setTool(next: Tool): void {
   tool.deactivate?.();
@@ -78,6 +95,7 @@ function setTool(next: Tool): void {
   tool = next;
   tool.activate?.();
   game.setGridVisible(tool.showGrid);
+  applyViews();
   ui.setHint(tool.hint);
   const p = groundPoint();
   if (p && mouse.inside) tool.move(p, new PointerEvent('pointermove'));
@@ -167,7 +185,10 @@ function frame(now: number): void {
   if (!res.ok) await setLanguage('en');
   const save = readSave();
   if (save) loadData(save);
-  else ui.toast(t('welcome'));
+  else {
+    ui.toast(t('welcome'));
+    ui.showNewGame();
+  }
   setTool(tool);
   requestAnimationFrame(frame);
 })();

@@ -34,9 +34,20 @@ export class GeoBuilder {
   }
 
   /** caixa com base em y0 (centro x,z) */
-  box(x: number, y0: number, z: number, sx: number, sy: number, sz: number, color: THREE.ColorRepresentation, topColor?: THREE.ColorRepresentation): this {
-    const x0 = x - sx / 2, x1 = x + sx / 2;
-    const z0 = z - sz / 2, z1 = z + sz / 2;
+  box(
+    x: number,
+    y0: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    color: THREE.ColorRepresentation,
+    topColor?: THREE.ColorRepresentation,
+  ): this {
+    const x0 = x - sx / 2,
+      x1 = x + sx / 2;
+    const z0 = z - sz / 2,
+      z1 = z + sz / 2;
     const y1 = y0 + sy;
     this.quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], topColor ?? color); // topo
     this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color); // +z
@@ -47,9 +58,20 @@ export class GeoBuilder {
   }
 
   /** telhado de duas águas com cumeeira ao longo de X */
-  gable(x: number, y0: number, z: number, sx: number, sz: number, h: number, color: THREE.ColorRepresentation, wall: THREE.ColorRepresentation): this {
-    const x0 = x - sx / 2, x1 = x + sx / 2;
-    const z0 = z - sz / 2, z1 = z + sz / 2;
+  gable(
+    x: number,
+    y0: number,
+    z: number,
+    sx: number,
+    sz: number,
+    h: number,
+    color: THREE.ColorRepresentation,
+    wall: THREE.ColorRepresentation,
+  ): this {
+    const x0 = x - sx / 2,
+      x1 = x + sx / 2;
+    const z0 = z - sz / 2,
+      z1 = z + sz / 2;
     const y1 = y0 + h;
     this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z], [x0, y1, z], color);
     this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z], [x1, y1, z], color);
@@ -60,8 +82,10 @@ export class GeoBuilder {
 
   /** pirâmide de base quadrada */
   pyramid(x: number, y0: number, z: number, sx: number, sz: number, h: number, color: THREE.ColorRepresentation): this {
-    const x0 = x - sx / 2, x1 = x + sx / 2;
-    const z0 = z - sz / 2, z1 = z + sz / 2;
+    const x0 = x - sx / 2,
+      x1 = x + sx / 2;
+    const z0 = z - sz / 2,
+      z1 = z + sz / 2;
     const top = [x, y0 + h, z];
     this.tri([x0, y0, z1], [x1, y0, z1], top, color);
     this.tri([x1, y0, z1], [x1, y0, z0], top, color);
@@ -71,7 +95,17 @@ export class GeoBuilder {
   }
 
   /** cilindro/tronco de cone low-poly */
-  cylinder(x: number, y0: number, z: number, r0: number, r1: number, h: number, seg: number, color: THREE.ColorRepresentation, cap = true): this {
+  cylinder(
+    x: number,
+    y0: number,
+    z: number,
+    r0: number,
+    r1: number,
+    h: number,
+    seg: number,
+    color: THREE.ColorRepresentation,
+    cap = true,
+  ): this {
     const y1 = y0 + h;
     for (let i = 0; i < seg; i++) {
       const a0 = (i / seg) * Math.PI * 2;
